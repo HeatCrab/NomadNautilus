@@ -41,8 +41,13 @@ Do **not** run both reviewers in parallel.
      **primary reviewer** (resumed) until it approves the fix, then return to
      the **final reviewer** (resumed) for final confirmation. Repeat until
      both approve.
-3. **Stop-loss**: If either reviewer has not converged after 5 rounds, stop
-   and present the blocking points to the user for a decision.
+3. **Stop-loss**: Count rounds per cycle. The first Stage 1 round opens
+   cycle 1, and every return from Stage 2 to Stage 1 opens a new cycle in
+   which both reviewers' counts restart at 1. If either reviewer has not
+   converged after 5 rounds within one cycle, stop and present the blocking
+   points to the user for a decision. Review file names may keep running
+   numbers across cycles (`review-codex-7.md`), but the stop-loss count
+   does not.
 
 ## Reviewer selection matrix
 
