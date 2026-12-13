@@ -24,6 +24,14 @@ model family as the lead agent.
 Skip for prose, documentation, pure deletions or reverts, mechanical syncs,
 and minor config tweaks.
 
+## Before a review: update the reviewer CLIs
+
+Before the Round 1 cold read of a new review, update both reviewer CLIs
+with `codex update` and `agy update`. Resumed rounds of the same review
+skip this, so a reviewer's version never changes mid-review. If either
+update fails, report the failure to the user and wait for their decision
+before starting the review.
+
 ## Two-stage sequential flow
 
 Do **not** run both reviewers in parallel.
