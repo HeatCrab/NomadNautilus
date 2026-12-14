@@ -59,12 +59,15 @@ Do **not** run both reviewers in parallel.
 
 ## Reviewer selection matrix
 
-Pick reviewers from the lead's **active model family**, not only the host CLI:
+Pick reviewers from the lead's **active model family**, not only the host CLI.
+Of the two families left, the lower one in the order Gemini, Codex, Claude
+takes Stage 1 and the higher one takes the final gate. A Gemini lead is the
+exception and runs Claude before Codex.
 
 | Lead active model family | Stage 1 (Primary) | Stage 2 (Final gate) |
 | --- | --- | --- |
-| **Gemini** (Antigravity running Gemini) | **Codex** (`codex exec`) | **Claude** (`claude-opus-5-5-high`) |
-| **Claude** (Claude Code, or Antigravity running Claude) | **Codex** (`codex exec`) | **Gemini** (`gemini-4-neon-high`) |
+| **Gemini** (Antigravity running Gemini) | **Claude** (`claude-opus-5-5-high`) | **Codex** (`codex exec`) |
+| **Claude** (Claude Code, or Antigravity running Claude) | **Gemini** (`gemini-4-neon-high`) | **Codex** (`codex exec`) |
 | **OpenAI / GPT** (Codex CLI, or Antigravity running GPT/ChatGPT) | **Gemini** (`gemini-4-neon-high`) | **Claude** (`claude-opus-5-5-high`) |
 
 Choose the invocation channel from the lead's host environment:
