@@ -9,6 +9,7 @@ Portable dev kit. Clone it on any machine and feel at home.
 | Module | Description |
 |--------|-------------|
 | [`agent/`](agent/) | Multi-agent workflow — Claude Code, Codex, and Antigravity (`co-review`) |
+| [`format/`](format/) | Pinned `clang-format` and `ruff`, machine-wide defaults, and a Claude Code hook that formats after each edit |
 
 ## Prerequisites
 
@@ -47,6 +48,14 @@ echo "sk-proj-..." | codex login --with-api-key
 
 Get a key at [platform.openai.com/api-keys](https://platform.openai.com/api-keys). Storing via `codex login` keeps the key out of your shell profile.
 
+### uv
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Installs to `~/.local/bin` without root. The `format/` module uses it to install `clang-format` and `ruff` at pinned versions, so every machine formats the same code the same way.
+
 ### Antigravity CLI (optional)
 
 ```bash
@@ -66,3 +75,5 @@ cd NomadNautilus
 Checks prerequisites, then sets up all modules. Each module also has its own `setup.sh` if you want to run them individually.
 
 The agent module installs the rules shared by every agent to `~/.agents/AGENTS.md`. Claude Code imports them from `~/.claude/CLAUDE.md`. Codex and Antigravity have no import mechanism, so their own `AGENTS.md` gets a short section telling them to read the shared file, and anything else already in those files is left alone.
+
+The format module installs `ruff` and `clang-format` at the versions pinned in `format/setup.sh`, plus machine-wide defaults in `~/.clang-format` and `~/.config/ruff/ruff.toml` that apply only where a project has no config of its own. Its Claude Code hook formats a C, C++ or Python file after each edit, but only inside a git repository that carries its own formatter config. Elsewhere the shared rules have the agent ask first.

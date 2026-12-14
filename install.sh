@@ -35,6 +35,7 @@ else
 fi
 
 check codex  "curl -fsSL https://chatgpt.com/codex/install.sh | sh"
+check uv     "curl -LsSf https://astral.sh/uv/install.sh | sh"
 
 echo ""
 
@@ -49,6 +50,8 @@ echo "Installing modules..."
 echo ""
 
 bash "$SCRIPT_DIR/agent/setup.sh"
+echo ""
+bash "$SCRIPT_DIR/format/setup.sh"
 
 echo ""
 info "Done."
