@@ -16,11 +16,26 @@ import os
 import subprocess
 import sys
 
+# The shared rules file sits outside every repository, and only a directory
+# added to the workspace can be read in print mode.
+SHARED_RULES_DIR = os.path.expanduser('~/.agents')
+SHARED_RULES = os.path.join(SHARED_RULES_DIR, 'AGENTS.md')
 RULES = (
     'Review only. Do not modify any file, do not run shell commands, and do '
     'not invoke sub-reviews, swarm, or other agents. '
     'Use your file reading tool if you need context from this directory. '
+    'This run is non-interactive, so a read outside your workspace is '
+    'refused and ends the run. Skip every session-start read that lies '
+    'outside it, such as a project CLAUDE.md above this directory or memory '
+    'files. '
+    'Do not narrate while you work in this run. Your reply is the review '
+    'alone. '
     'Give design-level feedback, not lint or style, most serious first.'
+)
+# Pointing the reviewer at a file that is not there would make it attempt a
+# refused read, so the hint is added only when the file exists.
+SHARED_RULES_HINT = (
+    f'Read the shared rules in {SHARED_RULES}, which is in your workspace.'
 )
 # The prompt travels as one argument. Linux caps a single argument at 128 KiB,
 # macOS caps the whole command line at about one megabyte.
@@ -88,7 +103,10 @@ def snapshot(root):
 
 
 def build_prompt(root, opts):
-    parts = [RULES, opts.prompt]
+    rules = RULES
+    if os.path.isfile(SHARED_RULES):
+        rules += ' ' + SHARED_RULES_HINT
+    parts = [rules, opts.prompt]
     if opts.diff or opts.base or opts.commit:
         diff = collect_diff(root, opts).decode(errors='replace').strip()
         if not diff:
@@ -125,6 +143,8 @@ def main():
         '--sandbox', '--output-format', 'json',
         '--print-timeout', opts.timeout,
     ]
+    if os.path.isfile(SHARED_RULES):
+        command.extend(['--add-dir', SHARED_RULES_DIR])
     model = opts.model or (None if opts.resume else DEFAULT_MODEL)
     if model:
         command.extend(['--model', model])
