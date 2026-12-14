@@ -35,7 +35,7 @@ Applies to conversation and to every human-read document.
 4. Software follows software thinking, hardware follows hardware thinking — e.g. never write HDL as if it were sequential software.
 5. English only in code — comments, identifiers, log strings. No Chinese in code files.
 6. No emojis, and no decorative tags or section banners (`# NOTE:`, `# TODO:`, `# === SECTION ===`) unless genuinely necessary — comments are plain prose.
-7. Docstrings explain functionality at a high level — never enumerate args / returns / raises (type hints and structure carry that), and never use colon-clause constructions; complete sentences only. In Python, wrap docstrings in `'''` with the opening and closing quotes each on their own line.
+7. Docstrings explain functionality at a high level — never enumerate args / returns / raises (type hints and structure carry that), and never use colon-clause constructions; complete sentences only. In Python, put a docstring's opening and closing quotes each on their own line, and leave the quote style to the formatter.
 8. Code may keep a project's internal or coined identifiers, but human-facing explanations and docs use the conventional term instead — the term the field actually uses, which is often English. This is not a mandate to translate.
 9. Inside a codebase with established conventions (upstream projects, shared repos), those conventions win over the rules above.
 
