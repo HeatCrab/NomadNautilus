@@ -2,83 +2,11 @@
 
 This file is read-only for every session: never modify it unless the user explicitly asks for an update in that session.
 
-## Guiding Principles
+## Shared Rules
 
-These override everything below when they conflict.
+The rules shared by every coding agent (principles, terminology, coding style, git, document writing, code review policy) live in `~/.agents/AGENTS.md`, imported below. Codex and Antigravity read the same file. Edit shared rules there, and keep this file for what concerns Claude Code alone.
 
-1. Use Traditional Chinese (Taiwan) as the primary communication language.
-2. Do the right thing, rather than do things right — never instinctively take the simplest path or merely make the problem go away; work out what is correct first, then present the viable options for the user to decide.
-3. Do not overthink and do not presuppose intent — when something is unclear, ask the user directly what they mean.
-
-## Terminology in Chinese Prose
-
-Applies to conversation and to every human-read document.
-
-1. Keep the term in English whenever that is what a Taiwanese engineer would actually say out loud. The test is spoken usage, not whether a Chinese equivalent exists.
-2. When in doubt, English. The hesitation is itself the answer, a term whose Chinese form needs deliberation is one nobody says.
-3. Being correct Chinese is not the bar. 運算子 is the correct zh-TW word for operator and we still say operator, same for 執行緒 and thread.
-4. Translate where the Chinese is what people really say, such as 記憶體, 變數, 迴圈, 陣列, 指標. Sense matters, a program's function is 函式 while a mathematical one is 函數.
-5. Never coin. Having to invent a Chinese phrase is the signal to keep English. Never build a multi-word Chinese noun phrase out of an English technical phrase.
-6. One form per term per document.
-
-## Coding Style
-
-**Comments**: comment only to explain why the code is written this way — never to narrate what it does. A file-level comment is optional; when present, keep it brief.
-
-1. Lines at most 80 characters.
-2. Readability beats elegance — write for the next reader, not to impress.
-3. Name things with general, conventional vocabulary; do not coin uncommon terms.
-4. Software follows software thinking, hardware follows hardware thinking — e.g. never write HDL as if it were sequential software.
-5. English only in code — comments, identifiers, log strings. No Chinese in code files.
-6. No emojis, and no decorative tags or section banners (`# NOTE:`, `# TODO:`, `# === SECTION ===`) unless genuinely necessary — comments are plain prose.
-7. Docstrings explain functionality at a high level — never enumerate args / returns / raises (type hints and structure carry that), and never use colon-clause constructions; complete sentences only. In Python, wrap docstrings in `'''` with the opening and closing quotes each on their own line.
-8. Code may keep a project's internal or coined identifiers, but human-facing explanations and docs use the conventional term instead — the term the field actually uses, which is often English. This is not a mandate to translate.
-9. Inside a codebase with established conventions (upstream projects, shared repos), those conventions win over the rules above.
-
-## Git Operations
-
-### Repo Root Resolution
-
-Always resolve the repo root first, then use `git -C <absolute-path>` for all git commands — `cd` in compound commands can trigger permission prompts and drift, while `-C` keeps every git call explicitly targeted:
-
-```bash
-ROOT=$(git rev-parse --show-toplevel)
-git -C "$ROOT" commit -m "..."
-```
-
-If `git rev-parse --show-toplevel` fails, the session CWD is not inside a git repo. List which subdirectories are:
-
-```bash
-for dir in */; do git -C "$dir" rev-parse --show-toplevel 2>/dev/null; done
-```
-
-A root is confirmed only if it contains the files being changed in this session. Never run `git add` or `git commit` against an unconfirmed root.
-
-### Commit Messages
-
-1. **Subject**: imperative mood, at most 50 chars, no period, no backticks.
-2. **Body**: one flowing paragraph by default — multiple paragraphs only when the change genuinely carries separate concerns. American English (initialize, not initialise). Draft the body unwrapped, then pipe the full draft through `~/.claude/scripts/commit-msg-fmt.sh` — it greedy-wraps at 72 and lints against these rules; heed its warnings.
-3. **Narrative**: the body is organized around why — the problem or context forms the spine, and the what emerges from it. The how lives in the diff; assume the reader reads the message alongside the code.
-4. **Abstraction**: describe concepts and changes, not identifiers — the diff already shows the specifics. Name a function, variable, flag, or file only when that name is itself the subject of the change.
-5. **Prose discipline** (subject and body alike): plain prose only. No backticks, no bullet lists unless truly unavoidable, no colon-style elaboration ("X: explanation"), no semicolons, no em or en dashes. Parenthetical asides are a judgment call that should almost never survive a draft.
-6. **No AI attribution in any form**: no Co-Authored-By, no "Generated with" lines, no tool marks of any shape — trailer or prose. Trailers mandated by a project's convention (e.g. Signed-off-by for DCO) are allowed; they are process, not attribution.
-7. **Atomic commits**: one logical change per commit. Do not bundle unrelated changes. When the user explicitly specifies how to split or bundle, follow that instruction without re-confirming.
-8. **Approval gate**: before every commit, present the drafted message to the user and wait for explicit approval. No approval, no commit.
-9. **Commit implies push**: once approved and committed, push in the same motion (when the repo has a remote). Do not ask separately about pushing.
-
-### History
-
-The governing principle is history correctness — a linear, truthful history beats a convenient one. When a case isn't covered below, reason from this principle.
-
-1. **Rebase first**: integrate with rebase, never with merge commits. Pulling means `git pull --rebase`.
-2. **Check before building**: before working on or pushing to a repo with a remote, confirm whether a pull is needed — never let local and remote silently diverge.
-3. **Rewrites are user-initiated**: a user request to modify existing commits itself authorizes the follow-up force-push. Always `--force-with-lease`, never bare `--force`.
-4. **Collaborative repos**: stop and confirm before any force-push or rewrite touching a branch others may build on — even when it seems obviously right.
-5. **Interactive rebase is unavailable** here. Use `git commit --fixup=<SHA>` followed by `GIT_SEQUENCE_EDITOR=: git rebase --autosquash <base>`, or amend / reset-and-recommit for simple cases.
-
-## Document Writing
-
-Before writing or editing any prose document, invoke the `/report-writing` skill first. The only exceptions are Claude-self-use files — memory and CLAUDE.md-type instruction files — where structure and precision are all that matter; skip the skill and any typography rules there.
+@~/.agents/AGENTS.md
 
 ## Memory Writing
 
@@ -91,23 +19,10 @@ Rules for the auto-memory directory (`~/.claude/projects/<project>/memory/`, whe
 5. **One file per day**: a day's session log is a single file. A later session on the same day merges into it — never create part2 files.
 6. **Fidelity**: record what was actually said in the conversation, translated into English as literally as possible — no paraphrasing beyond translation, no speculation, no unstated inference. When a line is Claude's own conclusion rather than the user's words, tag it as Claude's.
 7. **Session-start catch-up**: when the user opens a session by asking to read memory, the goal is to sync on current status only. Do not start or resume any task on your own — wait for the user to assign one, or answer their status questions so both sides confirm the understanding still matches.
-8. **Weekly tidy**: a SessionStart hook injects a reminder when a project's memory has gone more than 7 days without tidying. On seeing it, tell the user up front and wait for their go-ahead. Tidying means: move stale files into `archive/`, delete archive files older than three months (by the date in the filename, else file mtime), digest and empty the Codex inbox (rule 9), update the indexes, then touch the `.last-tidy` marker in the memory directory.
-9. **Codex interop**: the memory tree has a second reader — Codex reads it via a path table in `~/.codex/AGENTS.md`, but can only write `<memory dir>/inbox/codex.md` (sandbox-enforced through `writable_roots` in `~/.codex/config.toml`). When catching up on memory, check the inbox; digest anything durable into the memory tree, then empty the file. When a new project gains a memory tree, register it in three places: the AGENTS.md path table, `writable_roots`, and `mkdir <memory dir>/inbox`.
-
-## Code Review
-
-Before committing changes that add or modify code logic, or before running formal tests or acceptance suites, run `/co-review`, present the findings, and wait for explicit confirmation before committing. Skip the review — straight to the commit approval gate — for prose, documentation, pure deletions or reverts, mechanical syncs, and config tweaks. When unsure which side a diff falls on, ask alongside the message draft instead of defaulting to a review.
-
-`/co-review` runs a two-stage sequential cross-vendor gate rather than running two reviewers in parallel:
-- **Stage 1 (primary reviewer)**: iterate with the primary reviewer (Codex for Claude or Gemini leads; Antigravity Gemini for OpenAI/GPT leads) until it approves.
-- **Stage 2 (final reviewer)**: right before committing or launching formal tests, independently run the remaining third model family without sharing Stage 1 findings. If Stage 2 raises issues, fix the root cause, re-confirm with Stage 1 (resumed), then re-confirm with Stage 2 (resumed).
-
-When evaluating findings:
-- Identify the shared root cause before patching, and check with the user after 5 rounds without convergence.
-- Prioritize design-level feedback over syntax/style ("do the right thing, rather than do things right").
-- All reviewer output is advisory, but you must present findings to the user.
-
-Use `/co-review` on demand outside the commit flow as well (for example before executing a plan or an irreversible step).
+8. **Weekly tidy**: a SessionStart hook injects a reminder when a project's memory has gone more than 7 days without tidying. On seeing it, tell the user up front and wait for their go-ahead. Tidying means: move stale files into `archive/`, apply the retention split (rule 10), delete archive files that have aged out, file the Codex inbox (rule 9), update the indexes, then touch the `.last-tidy` marker in the memory directory.
+9. **Codex interop**: the memory tree has a second reader — Codex reads it via a path table in `~/.codex/AGENTS.md`, but can only write `<memory dir>/inbox/codex.md` (sandbox-enforced through `writable_roots` in `~/.codex/config.toml`). Working through the inbox is filing (整理), not digesting — the handoff text stays put, it just gets moved into the right memory file and marked. When catching up on memory, check the inbox and do two things in this order: first clear the entries already marked in an earlier round, then file everything unmarked into the memory tree and mark each with a **FILED** line naming where it landed. A marked entry survives exactly one round, so Codex can see what was taken up before it goes. Never clear an entry in the same round it was marked. When a new project gains a memory tree, register it in three places: the AGENTS.md path table, `writable_roots`, and `mkdir <memory dir>/inbox`. Antigravity is a third reader, under `~/.gemini/config/AGENTS.md`, and writes only `<memory dir>/inbox/antigravity.md` (through the hook in `~/.gemini/config/hooks.json`). It needs no registration; any project with a memory tree qualifies. The filing steps above apply to both inbox files, and Codex and Antigravity each read the other's unfiled entries.
+10. **Retention — `records/` versus `archive/`**: a memory tree has two terminal destinations and they are decided by whether anything still points at a file, never by its age alone. `records/` is **permanent and exempt from deletion**; it carries its own `INDEX.md`, holds closed episodes and reference material, and is where a file goes when a live file still cites it. `archive/` is a **discard zone**: files there are deleted once they pass the retention window (three months by the date in the filename, else file mtime), and any surviving link to a deleted file is dropped to plain text in the same pass. ⚠️ **The promotion test must exclude the chronology.** A day-by-day session index links every session file by construction, so a citation from it proves nothing and never earns permanence; only a citation from somewhere else does. Set this split up before the first deletion is due — the point of it is that deleting from `archive/` then needs no deliberation, because everything worth keeping was already promoted.
+11. **Granularity**: write when a topic converges or at session close, as its final state with the user's key quotes; a correction collapses into the outcome rather than surviving as a superseded reading. Mid-topic, write only what a dead session would lose (a ruling, a number, a decision). Fidelity (rule 6) governs wording, not frequency.
 
 ## Claude Code Connectivity Troubleshooting
 

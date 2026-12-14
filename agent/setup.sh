@@ -8,8 +8,11 @@ GEMINI_SKILLS_DIR="$GEMINI_CONFIG_DIR/skills"
 CODEX_DIR="$HOME/.codex"
 CODEX_SKILLS_DIR="$CODEX_DIR/skills"
 CLAUDE_MD="$CLAUDE_DIR/CLAUDE.md"
+AGENTS_DIR="$HOME/.agents"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MARKER="# === Multi-Agent Workflow (auto-installed) ==="
+SHARED_IMPORT="@~/.agents/AGENTS.md"
+POINTER_HEADING="## Shared rules — read first"
 RETIRED_SKILLS=(codex-review antigravity-review)
 
 GREEN='\033[0;32m'
@@ -69,15 +72,58 @@ install_skills() {
   info "Skills installed → $dest"
 }
 
+# Codex and Antigravity have no import mechanism, so their rule files get a
+# section telling them to read the shared rules. Only the section is added;
+# whatever else the file holds belongs to this machine and stays untouched.
+add_shared_pointer() {
+  local rules="$1" snippet="$2" title="$3"
+  if [ -f "$rules" ] && grep -qF "$POINTER_HEADING" "$rules"; then
+    info "Shared rules pointer already present → $rules"
+    return
+  fi
+  mkdir -p "$(dirname "$rules")"
+  python3 - "$rules" "$snippet" "$title" "$HOME" <<'EOF'
+import os, sys
+
+rules, snippet, title, home = sys.argv[1:]
+with open(snippet) as f:
+    section = f.read().replace("$HOME", home).rstrip("\n") + "\n"
+text = ""
+if os.path.exists(rules):
+    with open(rules) as f:
+        text = f.read()
+lines = text.splitlines(keepends=True)
+if lines and lines[0].startswith("# "):
+    head, rest = lines[0], "".join(lines[1:]).lstrip("\n")
+else:
+    head, rest = title + "\n", text.lstrip("\n")
+out = head + "\n" + section
+if rest:
+    out += "\n" + rest
+with open(rules, "w") as f:
+    f.write(out)
+EOF
+  info "Shared rules pointer added → $rules"
+}
+
 install_skills "$SKILLS_DIR" 1 "$CLAUDE_MD"
 if [ -d "$HOME/.gemini" ] || command -v agy &>/dev/null; then
   install_skills "$GEMINI_SKILLS_DIR" 0
+  add_shared_pointer "$GEMINI_CONFIG_DIR/AGENTS.md" \
+    "$SCRIPT_DIR/antigravity-AGENTS.md.snippet" "# Antigravity — Global Rules"
 fi
 if [ -d "$CODEX_DIR" ] || command -v codex &>/dev/null; then
   install_skills "$CODEX_SKILLS_DIR" 0
+  add_shared_pointer "$CODEX_DIR/AGENTS.md" \
+    "$SCRIPT_DIR/codex-AGENTS.md.snippet" "# Codex — Global Rules"
 fi
 
-# 3. Install helper scripts
+# 3. Install the shared rules every agent reads
+mkdir -p "$AGENTS_DIR"
+cp "$SCRIPT_DIR/AGENTS.md" "$AGENTS_DIR/AGENTS.md"
+info "Shared rules installed → $AGENTS_DIR/AGENTS.md"
+
+# 4. Install helper scripts
 mkdir -p "$CLAUDE_DIR/scripts"
 cp "$SCRIPT_DIR/scripts/commit-msg-fmt.sh" "$CLAUDE_DIR/scripts/"
 cp "$SCRIPT_DIR/scripts/agy-review.py" "$CLAUDE_DIR/scripts/"
@@ -85,7 +131,7 @@ chmod +x "$CLAUDE_DIR/scripts/commit-msg-fmt.sh" \
   "$CLAUDE_DIR/scripts/agy-review.py"
 info "Helper scripts installed → $CLAUDE_DIR/scripts"
 
-# 4. Install hooks and register them in settings.json (idempotent)
+# 5. Install hooks and register them in settings.json (idempotent)
 mkdir -p "$CLAUDE_DIR/hooks"
 cp "$SCRIPT_DIR/hooks/memory-tidy-reminder.py" "$CLAUDE_DIR/hooks/"
 chmod +x "$CLAUDE_DIR/hooks/memory-tidy-reminder.py"
@@ -114,20 +160,27 @@ with open(path, "w") as f:
 EOF
 info "Hooks installed and registered → $CLAUDE_DIR/hooks"
 
-# 5. Append CLAUDE.md snippet (idempotent)
-if grep -qF "$MARKER" "$CLAUDE_MD" 2>/dev/null \
+# 6. Append CLAUDE.md snippet (idempotent)
+# Rules from an older kit version carry the full rulebook inline. Appending
+# the new snippet next to them would load every shared rule twice, so they
+# are left for a manual swap instead.
+if grep -qF "$SHARED_IMPORT" "$CLAUDE_MD" 2>/dev/null; then
+  warn "CLAUDE.md already imports the shared rules — skipping"
+elif grep -qF "$MARKER" "$CLAUDE_MD" 2>/dev/null \
   || grep -qE '^## Code Review$' "$CLAUDE_MD" 2>/dev/null; then
-  warn "CLAUDE.md workflow rules already present — skipping"
-  if grep -qE '(codex|antigravity)-review' "$CLAUDE_MD" 2>/dev/null; then
-    warn "Update Code Review in $CLAUDE_MD from $SCRIPT_DIR/CLAUDE.md.snippet, then re-run setup.sh to prune retired skills"
-  fi
+  warn "CLAUDE.md holds rules from an older kit version"
+  echo "  Replace them by hand with $SCRIPT_DIR/CLAUDE.md.snippet"
 else
   printf '\n' >> "$CLAUDE_MD"
   cat "$SCRIPT_DIR/CLAUDE.md.snippet" >> "$CLAUDE_MD"
   info "CLAUDE.md rules appended → $CLAUDE_MD"
 fi
+if grep -qE '(codex|antigravity)-review' "$CLAUDE_MD" 2>/dev/null; then
+  warn "$CLAUDE_MD still names a retired review skill"
+  echo "  Switch it to co-review, then re-run setup.sh to prune the old skills"
+fi
 
-# 6. Auth and API key instructions
+# 7. Auth and API key instructions
 echo ""
 echo "=== Auth Required ==="
 echo ""

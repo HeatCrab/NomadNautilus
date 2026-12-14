@@ -64,3 +64,5 @@ cd NomadNautilus
 ```
 
 Checks prerequisites, then sets up all modules. Each module also has its own `setup.sh` if you want to run them individually.
+
+The agent module installs the rules shared by every agent to `~/.agents/AGENTS.md`. Claude Code imports them from `~/.claude/CLAUDE.md`. Codex and Antigravity have no import mechanism, so their own `AGENTS.md` gets a short section telling them to read the shared file, and anything else already in those files is left alone.
