@@ -2,17 +2,19 @@
 '''
 Run one headless Antigravity review and print the response.
 
-Plan mode refuses shell commands, so the diff is collected here and placed
-in the prompt. A refused tool call ends the run with exit code 0 and an empty
-response, so an empty response is reported as a failure. In a git repository
-the working tree is compared before and after, because plan mode is not
-documented as read-only.
+The diff is either collected here and placed in the prompt, or left to the
+reviewer, which in plan mode may run read-only git itself; the latter suits a
+change too large for the prompt. A refused tool call ends the run with exit
+code 0, so a run that reports a denied action or gives an empty response is
+reported as a failure. In a git repository the working tree is compared
+before and after, because plan mode is not documented as read-only.
 '''
 
 import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -21,9 +23,12 @@ import sys
 SHARED_RULES_DIR = os.path.expanduser('~/.agents')
 SHARED_RULES = os.path.join(SHARED_RULES_DIR, 'AGENTS.md')
 RULES = (
-    'Review only. Do not modify any file, do not run shell commands, and do '
-    'not invoke sub-reviews, swarm, or other agents. '
-    'Use your file reading tool if you need context from this directory. '
+    'Review only. Do not modify any file, and do not invoke sub-reviews, '
+    'swarm, or other agents. '
+    'Use your file reading tool if you need context from your workspace. '
+    'Read-only git commands (status, diff, show, log) are allowed when you '
+    'need the change itself, one plain command at a time. A pipe, a '
+    'redirection or any other command is refused and ends the run. '
     'This run is non-interactive, so a read outside your workspace is '
     'refused and ends the run. Skip every session-start read that lies '
     'outside it, such as a project CLAUDE.md above this directory or memory '
@@ -36,6 +41,12 @@ RULES = (
 # refused read, so the hint is added only when the file exists.
 SHARED_RULES_HINT = (
     f'Read the shared rules in {SHARED_RULES}, which is in your workspace.'
+)
+# On a machine with rtk, a hook rewrites git commands to rtk's condensed
+# output, which drops diff hunks; the bypass form keeps them.
+RTK_HINT = (
+    'A git command may come back condensed by rtk. For full diff hunks, run '
+    'it as rtk bypass git ...'
 )
 # The prompt travels as one argument. Linux caps a single argument at 128 KiB,
 # macOS caps the whole command line at about one megabyte.
@@ -106,6 +117,8 @@ def build_prompt(root, opts):
     rules = RULES
     if os.path.isfile(SHARED_RULES):
         rules += ' ' + SHARED_RULES_HINT
+    if shutil.which('rtk'):
+        rules += ' ' + RTK_HINT
     parts = [rules, opts.prompt]
     if opts.diff or opts.base or opts.commit:
         diff = collect_diff(root, opts).decode(errors='replace').strip()
@@ -125,6 +138,8 @@ def main():
     parser.add_argument('-m', '--model', default=None)
     parser.add_argument('--timeout', default=DEFAULT_TIMEOUT)
     parser.add_argument('-r', '--resume', dest='resume')
+    parser.add_argument('--add-dir', dest='add_dirs', action='append',
+                        default=[], metavar='DIR')
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument('--diff', action='store_true')
     scope.add_argument('--base')
@@ -145,6 +160,11 @@ def main():
     ]
     if os.path.isfile(SHARED_RULES):
         command.extend(['--add-dir', SHARED_RULES_DIR])
+    for path in opts.add_dirs:
+        path = os.path.realpath(os.path.expanduser(path))
+        if not os.path.isdir(path):
+            sys.exit(f'Not a directory: {path}')
+        command.extend(['--add-dir', path])
     model = opts.model or (None if opts.resume else DEFAULT_MODEL)
     if model:
         command.extend(['--model', model])
@@ -174,7 +194,12 @@ def main():
     if changed:
         print('WARNING the working tree changed during the review.',
               file=sys.stderr)
-    if run.returncode or result.get('status') != 'SUCCESS' or not response:
+    denied = result.get('denied_actions')
+    if denied:
+        print(f'Refused actions ended the run: {json.dumps(denied)}',
+              file=sys.stderr)
+    if (run.returncode or result.get('status') != 'SUCCESS' or not response
+            or denied):
         print(f'Review failed, exit {run.returncode}, status '
               f'{result.get("status")}.', file=sys.stderr)
         print(result.get('error') or '', file=sys.stderr)

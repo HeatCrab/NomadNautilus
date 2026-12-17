@@ -193,8 +193,13 @@ Stage 2 reviewer without waiting for a manual `/swarm` command.
 Used when Claude Code or Codex CLI calls Gemini (`-m gemini-4-neon-high`, the
 default on Round 1) or Claude (`-m claude-opus-5-5-high`), or as an
 Antigravity fallback. Runs with `--mode plan --sandbox` and defaults to
-`--timeout 20m`. Tested with agy 1.5.14–1.5.18 (`--resume` uses
+`--timeout 20m`. Tested with agy 1.5.14–1.5.32 (`--resume` uses
 `--conversation` and reads `conversation_id` from `--output-format json`).
+Since 1.5.32 plan mode lets the reviewer run plain read-only git commands
+(`status`, `diff`, `show`, `log`), so a change too large for the prompt is
+reviewed without a diff flag and with the prompt asking the reviewer to read
+the diff through git. Pipes and redirections are refused, and the helper
+reports any refused action as a failure.
 
 Round 1 (uncommitted diff, base branch, commit, or files/plan):
 
@@ -227,9 +232,12 @@ python3 ~/.claude/scripts/agy-review.py -C "$ROOT" -m <MODEL> \
 
 Notes:
 - The diff forms (`--diff`, `--base`, `--commit`) always cover the whole
-  repository, even when `-C` names a subdirectory.
-- Files outside `-C` cannot be read by `agy`. Choose `-C` to cover what the
-  review needs, or put the text directly in the prompt.
+  repository, even when `-C` names a subdirectory, and the prompt is capped
+  at about 800 KB on macOS (120 KB on Linux).
+- Files outside `-C` cannot be read by `agy` unless their directory is
+  added with `--add-dir <dir>` (repeatable). Choose `-C` to cover the
+  repository, add the directories of anything else the review needs (a
+  plan, review inputs outside the repo), or put the text in the prompt.
 - Plan mode may answer with a pointer to an `implementation_plan.md` under
   `~/.gemini/antigravity-cli/brain/`; read that file or re-prompt clearly for
   a review.
