@@ -5,6 +5,7 @@ set -euo pipefail
 # machine installs exactly these.
 RUFF_VERSION="0.17.7"
 CLANG_FORMAT_VERSION="23.1.5"
+PRETTIER_VERSION="3.10.3"
 
 CLAUDE_DIR="$HOME/.claude"
 RUFF_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/ruff"
@@ -42,6 +43,20 @@ for tool in ruff clang-format git-clang-format; do
     warn "$tool resolves to $found, ahead of the pinned $bin_dir/$tool"
   fi
 done
+
+# Prettier needs Node, which a machine without web work may not have. The
+# user-level prefix avoids root and puts it next to the other two.
+if command -v npm &>/dev/null; then
+  npm install --global --silent --prefix "$HOME/.local" \
+    "prettier@$PRETTIER_VERSION"
+  info "prettier $PRETTIER_VERSION installed"
+  found="$(command -v prettier || true)"
+  if [ "$found" != "$HOME/.local/bin/prettier" ]; then
+    warn "prettier resolves to ${found:-nothing}, not $HOME/.local/bin/prettier"
+  fi
+else
+  warn "npm not found; prettier skipped"
+fi
 
 # 2. Install the machine-wide defaults, used only where a project has none.
 # A file that already differs may be someone's deliberate choice, so it is
