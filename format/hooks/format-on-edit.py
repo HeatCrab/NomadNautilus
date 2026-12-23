@@ -4,7 +4,8 @@ Format a C, C++ or Python file right after Claude Code edits it.
 
 Only a project that carries its own formatter config is formatted, because
 formatting code that has no agreed style is a decision the user makes. The
-hook never blocks the edit and stays silent unless it changed the file.
+hook never blocks the edit and stays silent unless it changed the file or
+the formatter failed, which for Python usually means a syntax error.
 """
 
 import json
@@ -103,7 +104,7 @@ def format_c(path, root):
 def format_python(path, root):
     if not shutil.which("ruff"):
         return None
-    return ["ruff", "format", "--quiet", path]
+    return ["ruff", "format", path]
 
 
 def read_bytes(path):
@@ -136,10 +137,17 @@ def main():
         return
 
     before = read_bytes(path)
-    run(command, root)
-    if read_bytes(path) == before:
+    result = run(command, root)
+    if read_bytes(path) != before:
+        message = f"{name} reformatted {path} with the project's config."
+    elif result.returncode != 0:
+        # The exit code alone proves nothing, since git clang-format also
+        # returns 1 after a successful reformat. Only an unchanged file makes
+        # it a failure.
+        detail = (result.stderr or result.stdout).strip()[:1000]
+        message = f"{name} failed and left {path} unformatted. {detail}"
+    else:
         return
-    message = f"{name} reformatted {path} with the project's config."
     print(
         json.dumps(
             {
