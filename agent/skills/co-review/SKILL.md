@@ -26,11 +26,12 @@ and minor config tweaks.
 
 ## Before a review: update the reviewer CLIs
 
-Before the Round 1 cold read of a new review, update both reviewer CLIs
-with `codex update` and `agy update`. Resumed rounds of the same review
-skip this, so a reviewer's version never changes mid-review. If either
-update fails, report the failure to the user and wait for their decision
-before starting the review.
+Before the Round 1 cold read of a new review, update the CLIs of the two
+reviewer families selected in the matrix below, never the lead's own. Use
+`agy update` for Gemini, `codex update` for Codex and `claude update` for
+Claude. Resumed rounds of the same review skip this, so a reviewer's version
+never changes mid-review. If either update fails, report the failure to the
+user and wait for their decision before starting the review.
 
 ## Two-stage sequential flow
 
