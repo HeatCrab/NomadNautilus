@@ -84,6 +84,56 @@ Choose the invocation channel from the lead's host environment:
   `agy-review.py` (`-m gemini-4-neon-high` or `-m claude-opus-5-5-high`). Use
   `claude -p --safe-mode` as fallback for Claude.
 
+### Gemini Stage 1 fallback on macOS
+
+Apply this exception only when the matrix selects Gemini for Stage 1.
+It takes precedence over both swarm and CLI defaults for that stage.
+Keep the independent Stage 2 reviewer and all approval rules unchanged.
+
+After any required CLI updates, run `gemini-review route` before each
+Gemini round, including returns from Stage 2. Use the installed command
+or the built executable under `agent/gemini-review/.build/{release,debug}/`
+in the trusted NomadNautilus checkout (usually `~/HeatCrab/NomadNautilus`).
+Check any outstanding send first. If its outcome is uncertain, use `wait`
+or `reconcile` before doing anything else. Never repeat a pending round.
+
+| Exit | Weekly Gemini quota remaining | Action |
+| --- | --- | --- |
+| 9 | Above 3% | Use the usual Antigravity channel and Neon High. |
+| 0 | At most 3% | Use Gemini.app in Task mode as described below. |
+| 10 | Unknown | Stop and resolve the quota check. |
+
+Use the raw `gemini-weekly.remaining_fraction` from agy. Ignore the
+five-hour and other model quotas. If the helper is missing, check
+`agy usage --json` for a valid, current weekly fraction above 0.03
+before using the usual channel. Otherwise report the missing helper
+or failed check. Never infer permission to send from an error.
+
+For the app, follow `agent/gemini-review/README.md` in that checkout.
+Use a neutral brief and only the relevant files in a sanitized snapshot.
+
+1. Run `prepare --review DIR --brief FILE --source SRC` with a new DIR
+   outside the repository. Inspect the file list. Run `setup --review DIR`
+   in a fresh Task window. Have the user connect only the printed
+   `connectFolder`. Leave permission decisions to the user.
+2. Use verified Neon High when available. Only if Task shows Neon and
+   setup fails solely because the thinking level is absent on version
+   1.159.5.1849, add `--native-neon-trial` to **every** dry run and send.
+   This trial can satisfy Stage 1. Report it as native Neon with unknown
+   thinking level and preserve `formalReview=false`. Never claim High.
+3. Run `send --review DIR --dry-run`, then `send --review DIR` once and
+   `wait --review DIR`. Inspect the result, `changedByReviewer` and
+   `selectorsAfterSend` before accepting a verdict. Resolve any discrepancy.
+   For revisions use `followup --review DIR --brief FILE` in the same
+   conversation, adding `--source SRC` for a complete revised snapshot.
+   Repeat the dry run, send and wait.
+4. Recheck the exit code at each step. On exit 5 resolve the uncertain
+   send first. On exit 9 send only the unsent work through Antigravity.
+   When switching channels, supply the full current review context and
+   preserve the round count. A real send returning 9 closes that app
+   review. Use a new directory if switching back. Never share Stage 1
+   findings with Stage 2 or treat a blocked review as approval.
+
 ## Prompt and review discipline
 
 - **Independence — no checklist**: Describe what the change is for, what
