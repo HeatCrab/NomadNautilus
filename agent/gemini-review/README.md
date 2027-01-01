@@ -36,13 +36,16 @@ Build with `swift build -c release`. The program is
 gemini-review route
 
 # 1. Copy the files. DIR must be new and outside any Git repository.
+#    For connect, use a path such as /private/tmp/my-review/review.
 gemini-review prepare --review DIR --brief brief.md --source SRC
 
 # 2. Open a new Task window in Gemini, then select the model and level.
 gemini-review setup --review DIR
 
-# 3. By hand: connect the printed connectFolder in that window.
-#    Connect only this folder, never the real repository.
+# 3. Connect the prepared folder in that window. By hand also works:
+#    connect only the printed connectFolder, never the real repository.
+gemini-review connect --review DIR --dry-run
+gemini-review connect --review DIR
 
 # 4. Check without typing, send once, then collect the result.
 gemini-review send --review DIR --dry-run
@@ -56,9 +59,8 @@ gemini-review send --review DIR
 gemini-review wait --review DIR
 ```
 
-Step 3 is manual because the tool does not drive the folder picker. If
-`setup` cannot select something, select it by hand; `send` checks it again.
-`--dry-run` may open and close the model menu to read the thinking level.
+If `setup` cannot select something, select it by hand; `send` checks it again.
+`send --dry-run` may open and close the model menu to read the thinking level.
 
 A normal review always needs Neon and High. No saved state can change that,
 and the only exception is the explicit trial below. The app may
@@ -66,6 +68,56 @@ show them in separate controls or together, as in "Neon High, Choose model".
 If two places disagree, or a name is unknown, `send` refuses.
 
 Run with `--help` for all options and exit codes.
+
+### Connecting the folder
+
+**Expect a permission request.** Run `connect --dry-run` first. In the live
+test, `connect` selected the prepared folder and Gemini asked for access.
+After the user allowed it, Gemini showed the folder next to the message
+field and `send --native-neon-trial --dry-run` confirmed the connection.
+
+It needs all of these:
+
+- Gemini in Traditional Chinese.
+- `DIR` below `/private/tmp`, and every directory from there down owned by
+  you and not writable by others. Names may use only ASCII letters, digits,
+  `.`, `_` and `-`, and may not start with a dot. At most eight levels,
+  including the prepared folder.
+- A new review whose first round has not been sent.
+- One blank Task window with Neon and no connected folder. Bring Gemini to
+  the front yourself and leave it alone until the command finishes.
+
+The command then:
+
+1. checks that the folder is the one `prepare` created, by path, device,
+   file number and creation time, and holds only the prepared files;
+2. presses `資料夾`, then `新增資料夾…`, and never a recent folder;
+3. opens one listed folder after the other in the picker, until it shows the
+   parent of the prepared folder. The full paths of the listed rows must
+   confirm each step;
+4. selects the row with the exact path. It must be the only selected row;
+5. presses `選取資料夾` and checks that the folder is shown next to the
+   message field.
+
+If the picker starts elsewhere, `connect` goes to `tmp` in its location menu.
+If `tmp` is not among the parent folders there, it refuses: open the picker by
+hand, go to a folder inside `/private/tmp`, cancel, and try again.
+
+The quota is checked first and again just before the selection. `connect`
+never sends a message, types, sends keys or answers a permission request.
+
+- `--dry-run` does everything up to the proof, then cancels the picker.
+- A real selection is tried only once. Do not run `connect` again after exit
+  code 5 or after a permission request.
+- Exit code 6 with a permission request after the selection: only a person
+  may answer it. Check that it names exactly the printed `connectFolder`
+  path, then decide in the app. If you allow it, confirm the connection with
+  `send --dry-run`, plus `--native-neon-trial` for a trial.
+- Exit code 5 means that the outcome is unknown: look at the app and finish
+  by hand. `send` still works afterwards.
+- A review prepared by an older version is refused. So is one on a volume
+  that was mounted again with another device number, such as after a restart.
+  Prepare a new one, or connect by hand.
 
 ### Experimental: native Neon trial
 
@@ -123,9 +175,10 @@ round in that conversation still builds on them. Failed trials also carry
 
 ## Quota check
 
-`route`, `setup` and every `send`, including dry runs and follow-ups, first
-run `agy usage --json`. This uses no model. They read the `gemini-weekly`
-entry and compare its raw fraction with 0.03, without rounding.
+`route`, `setup`, `connect` and every `send`, including dry runs and
+follow-ups, first run `agy usage --json`. This uses no model. They read the
+`gemini-weekly` entry and compare its raw fraction with 0.03, without
+rounding.
 
 | agy's weekly Gemini quota | Result |
 | --- | --- |
@@ -135,8 +188,9 @@ entry and compare its raw fraction with 0.03, without rounding.
 
 Unknown means that agy is missing, fails or takes over 30 seconds, or that
 the entry is missing, duplicated, disabled, invalid or past its reset time.
-On codes 9 and 10 the app is not touched. The one exception is a quota that
-resets while the text is being entered: the text is then removed.
+On codes 9 and 10 the app is not touched, with two exceptions. If the quota
+resets while text is being entered, the text is removed. If the second check
+of `connect` fails, the folder picker is cancelled.
 
 No option, environment variable or file can replace the check. Just before
 Send is pressed, the tool checks again that the answer is under two minutes
@@ -145,7 +199,7 @@ old and that the quota has not reset.
 **Code 9 from a real `send` closes the review.** The same round could
 otherwise run in agy now and in the app later. Give agy the full context,
 because it cannot see the app conversation. To use the app again, `prepare`
-a new review. `route`, `setup` and dry runs do not close it.
+a new review. `route`, `setup`, `connect` and dry runs do not close it.
 
 An uncertain earlier send is reported as code 5 before the quota is checked.
 Resolve it first; do not repeat that round in agy.
@@ -215,7 +269,8 @@ request. Decide in the app, then run `wait` again.
 
 `doctor` and `doctor --tree` read the UI without pressing anything. Text is
 hidden by default. `--labels` also shows short control names, which can
-include private text, so read the output before you share it.
+include private text, so read the output before you share it. For an open
+folder picker, both show structure and counts, but no file or folder names.
 
 All UI strings are in `Sources/GeminiReviewCore/Vocabulary.swift`. The window
 layout rules are in `Screen.swift`.

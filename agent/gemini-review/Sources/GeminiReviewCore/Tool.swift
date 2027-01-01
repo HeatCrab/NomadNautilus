@@ -5,13 +5,14 @@ public struct Tool {
     static let usage = """
     usage: gemini-review COMMAND [options]
 
-    Fallback for agy. setup and send work only while agy has at most 3% of
-    its weekly Gemini quota left. They ask agy each time.
+    Fallback for agy. setup, connect and send work only while agy has at most
+    3% of its weekly Gemini quota left. They ask agy each time.
 
       route                                     ask agy which one to use
       doctor     [--tree] [--labels]            read-only UI diagnosis
       prepare    --review DIR --brief FILE --source DIR
       setup      --review DIR                   select Task, Neon and High
+      connect    --review DIR [--dry-run]       connect the new folder once
       send       --review DIR [--dry-run]       verify, then send once
                  [--native-neon-trial]          experiment, not Neon High
       wait       --review DIR [--timeout SEC]   collect the result (10-7200)
@@ -23,7 +24,7 @@ public struct Tool {
     setup, send, wait and reconcile accept --app-version X for an app version
     other than \(Flow.knownVersion). Output is JSON, except doctor --tree.
     exit: 0 ok, 1 files or state, 2 usage, 3 app or access,
-          4 refused, not sent, 5 send outcome unknown, 6 person needed,
+          4 refused, 5 send or connect outcome unknown, 6 person needed,
           7 timeout, 8 invalid result, 9 use agy, 10 quota unknown, blocked
     """
 
@@ -106,6 +107,10 @@ public struct Tool {
             let args = try Arguments(rest, values: ["--review"], flags: [])
             printJSON(describe(try Store.open(args.need("--review"))))
 
+        case "connect":
+            try connect(Arguments(
+                rest, values: ["--review"], flags: ["--dry-run"]))
+
         case "setup", "send", "wait", "reconcile":
             try drive(command, rest)
 
@@ -114,6 +119,24 @@ public struct Tool {
 
         default:
             throw Failure(.usage, "unknown command; try --help")
+        }
+    }
+
+    private func connect(_ args: Arguments) throws {
+        let dryRun = args.has("--dry-run")
+        try withStore(args) { store in
+            _ = try store.checkConnectable()
+            let uiLock = try lockUI()
+            try withExtendedLifetime(uiLock) {
+                let permit = try askQuota()
+                try makeFlow(Flow.knownVersion).connect(
+                    store, dryRun: dryRun, permit: permit, renew: askQuota)
+            }
+            var out = describe(store)
+            out["dryRun"] = dryRun
+            out["folderConnected"] = !dryRun
+            out["pathProven"] = true
+            printJSON(out)
         }
     }
 

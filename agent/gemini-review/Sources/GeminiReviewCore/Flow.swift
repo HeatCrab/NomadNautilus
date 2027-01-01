@@ -8,7 +8,7 @@ public final class Flow {
     static let model = "Neon"
     static let thinking = "High"
 
-    private let driver: UIDriver
+    let driver: UIDriver
     let clock: Clock
     private let version: String
 
@@ -201,7 +201,7 @@ public final class Flow {
 
     // MARK: Gates
 
-    private func read() throws -> Snapshot {
+    func read() throws -> Snapshot {
         var snapshot = try driver.snapshot()
         for _ in 0..<2 where !snapshot.complete {
             clock.sleep(0.3)
@@ -223,14 +223,14 @@ public final class Flow {
         return snapshot
     }
 
-    private func screen(_ id: Int) throws -> Screen {
+    func screen(_ id: Int) throws -> Screen {
         let snapshot = try read()
         guard let window = snapshot.windows.first(where: { $0.id == id })
         else { throw Failure(.noTarget, "the window closed") }
         return try Screen(window: window, in: snapshot)
     }
 
-    private func checkPrompts(_ snapshot: Snapshot) throws {
+    func checkPrompts(_ snapshot: Snapshot) throws {
         guard !snapshot.windows.contains(where: {
             Screen.isDialog($0) || Screen.asksPermission($0)
         }) else {
@@ -239,7 +239,7 @@ public final class Flow {
         }
     }
 
-    private func freshMain() throws -> Screen {
+    func freshMain() throws -> Screen {
         let snapshot = try read()
         try checkPrompts(snapshot)
         guard let window = snapshot.windows.first(where: {
@@ -354,7 +354,7 @@ public final class Flow {
         return again
     }
 
-    private func check(model: String, in screen: Screen) throws {
+    func check(model: String, in screen: Screen) throws {
         guard let seen = screen.model else {
             throw Failure(.model, "no single, consistent model selector "
                 + "found")
@@ -535,7 +535,7 @@ public final class Flow {
             + "check the message field for leftover text")
     }
 
-    private func poll<T>(
+    func poll<T>(
         _ seconds: TimeInterval, _ probe: () throws -> T?
     ) -> T? {
         let deadline = clock.now + seconds

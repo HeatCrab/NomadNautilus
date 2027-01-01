@@ -16,6 +16,8 @@ extension Flow {
 }
 
 class ReviewTestCase: XCTestCase {
+    /// Where the temporary directory of each test is created.
+    class var parent: String { NSTemporaryDirectory() }
     var base = ""
     var store: Store!
     var app: FakeApp!
@@ -23,7 +25,7 @@ class ReviewTestCase: XCTestCase {
     var flow: Flow { Flow(driver: app, clock: clock) }
 
     override func setUpWithError() throws {
-        base = try Files.realPath(NSTemporaryDirectory())
+        base = try Files.realPath(Self.parent)
             + "/gemini-review-test-\(UUID().uuidString)"
         try Files.makeDirectory(base)
         try Files.makeDirectory(base + "/source")

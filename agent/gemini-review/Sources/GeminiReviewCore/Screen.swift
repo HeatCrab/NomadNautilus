@@ -253,6 +253,15 @@ struct Screen {
         return nil
     }
 
+    /// Smallest container of both the message field and the model selector.
+    var composerArea: Node? {
+        guard let selector = modelSelector else { return nil }
+        let area = composerPath.last {
+            !$0.all { $0.id == selector.id }.isEmpty
+        }
+        return area?.id == window.id ? nil : area
+    }
+
     var popup: Node? {
         window.all { ["AXPopover", "AXMenu"].contains($0.role) }.first
     }

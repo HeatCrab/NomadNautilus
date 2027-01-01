@@ -56,6 +56,44 @@ final class FakeApp: UIDriver {
     /// Runs when the message field is filled, to model races.
     var onText: () -> Void = {}
 
+    // Folder button, menu and picker, as a live zh-Hant run reported them.
+    enum OnSelect { case connects, nothing, otherSheet, asks }
+    static let somewhere = "/private/var/private-place"
+
+    var folderButton = false
+    var folderMenuOpen = false
+    /// Changes the open folder menu.
+    var editMenu: (inout Node) -> Void = { _ in }
+    var auxiliaryWindow = false
+    var opensPicker = true
+    var pickerOpen = false
+    var pickerIsMain = true
+    var ownPanel = true
+    /// The folder whose contents the picker lists.
+    var shown = Picker.base
+    /// The listing holds the next folder on the way to this one.
+    var target = ""
+    var unlisted = false
+    var locationOpen = false
+    var baseIsParent = true
+    var opensFolders = true
+    /// Where opening a folder leads, if not into it.
+    var opensInstead: String?
+    /// What gets selected, if not the requested row.
+    var selectsInstead: [String]?
+    var selected: [String] = []
+    /// Changes the finished picker.
+    var editPicker: (inout Node) -> Void = { _ in }
+    var onSelect = OnSelect.connects
+    /// The request that a live run showed after the selection.
+    var folderRequest = false
+    var cancelWorks = true
+    private var rowIDs: [String: Int] = [:]
+
+    private(set) var commands: [Int] = []
+    private(set) var opened: [String] = []
+    private(set) var selectedFolders: [[String]] = []
+
     private(set) var sends = 0
     private(set) var texts = 0
     private(set) var presses: [Int] = []
@@ -65,9 +103,19 @@ final class FakeApp: UIDriver {
     }
 
     func snapshot() throws -> Snapshot {
-        Snapshot(
-            app: info, windows: (0..<windowCount).map(window),
-            menuBar: menus, mainWindowID: mainWindow, complete: complete)
+        var windows = (0..<windowCount).map(window)
+        if auxiliaryWindow {
+            windows.append(Node(
+                id: 9000, role: "AXWindow", subrole: "AXStandardWindow",
+                children: [
+                    Node(id: 9001, role: "AXTextArea", editable: true),
+                ]))
+        }
+        if pickerOpen { windows.append(picker) }
+        return Snapshot(
+            app: info, windows: windows, menuBar: menus,
+            mainWindowID: pickerOpen && pickerIsMain ? 5000 : mainWindow,
+            complete: complete)
     }
 
     private func ongoingWindow() -> Node {
@@ -105,6 +153,88 @@ final class FakeApp: UIDriver {
             Node(id: 1005, role: "AXGroup", subrole: "AXHostingView",
                  children: area),
         ])
+    }
+
+    private func row(_ path: String) -> Node {
+        let id = rowIDs[path] ?? 6000 + 20 * rowIDs.count
+        rowIDs[path] = id
+        return Node(
+            id: id, role: "AXRow", selected: selected.contains(path),
+            children: [
+                Node(id: id + 1, role: "AXTextField", value: "private name",
+                     path: path),
+            ])
+    }
+
+    /// Everything the picker lists.
+    private var listing: [String] {
+        let folder = shown + "/"
+        var paths = [folder + "a-private", folder + "z-private"]
+        if target.hasPrefix(folder), !unlisted {
+            let next = target.dropFirst(folder.count).prefix { $0 != "/" }
+            paths.insert(folder + next, at: 1)
+        }
+        return paths
+    }
+
+    private var picker: Node {
+        func command(_ id: Int, _ title: String) -> Node {
+            Node(id: id, role: "AXMenuItem", title: title,
+                 identifier: title.isEmpty ? "" : "retargetFromMenuItem:")
+        }
+        var location = Node(
+            id: 5020, role: "AXPopUpButton", value: "private name",
+            identifier: "where popup")
+        if locationOpen {
+            var items = [command(5022, "private name")]
+            if baseIsParent { items.append(command(5023, "tmp")) }
+            // The last one is a recent folder that has the same name.
+            items += [
+                command(5024, "private"), command(5025, ""),
+                command(5026, "tmp"),
+            ]
+            location.children = [
+                Node(id: 5021, role: "AXMenu", children: items),
+            ]
+        }
+        let sidebar = Node(
+            id: 5002, role: "AXOutline", identifier: "_NS:8", children: [
+                Node(id: 5003, role: "AXRow", selected: true, children: [
+                    Node(id: 5004, role: "AXStaticText",
+                         value: "private name"),
+                ]),
+            ])
+        var node = Node(
+            id: 5000, role: "AXWindow", subrole: "AXStandardWindow",
+            identifier: "open-panel", children: [
+                Node(id: 5001, role: "AXStaticText",
+                     value: "選擇 Gemini 要存取的資料夾"),
+                sidebar,
+                Node(id: 5005, role: "AXOutline", identifier: "ListView",
+                     children: listing.map(row)),
+                location,
+                Node(id: 5060, role: "AXButton", title: "選取資料夾",
+                     identifier: "OKButton"),
+                Node(id: 5061, role: "AXButton", title: "取消",
+                     identifier: "CancelButton"),
+            ])
+        editPicker(&node)
+        return node
+    }
+
+    private var folderMenu: Node {
+        let name = "新增資料夾…"
+        var menu = Node(id: 1021, role: "AXMenu", children: [
+            Node(id: 1024, role: "AXMenuItem", title: "recent-private",
+                 identifier: "performAction"),
+            Node(id: 1022, role: "AXMenuItem", title: name,
+                 identifier: "performAction", children: [
+                     Node(id: 1025, role: "AXMenuItem", title: name,
+                          detail: name, enabled: false),
+                 ]),
+        ])
+        editMenu(&menu)
+        return menu
     }
 
     private func window(_ index: Int) -> Node {
@@ -146,6 +276,12 @@ final class FakeApp: UIDriver {
                 title: nativeTask ? "" : folder,
                 detail: nativeTask ? folder : ""))
         }
+        if folderButton {
+            bar.append(Node(
+                id: id(20), role: "AXButton",
+                detail: folder == nil ? "資料夾" : "移除"))
+        }
+        if folderMenuOpen { bar.append(folderMenu) }
         if busy {
             bar.append(Node(
                 id: id(17), role: "AXButton", title: say("Stop", "停止")))
@@ -168,6 +304,9 @@ final class FakeApp: UIDriver {
                      value: $0.element),
             ])
         }
+        let area = Node(
+            id: id(7), role: folderButton ? "AXScrollArea" : "AXGroup",
+            children: bar)
         var children = [
             Node(id: id(1), role: "AXRadioButton", title: say("Chat", "對話"),
                  selected: !task),
@@ -178,11 +317,18 @@ final class FakeApp: UIDriver {
                 Node(id: id(4), role: "AXOutline", children: list),
                 Node(id: id(5), role: "AXGroup", children: [
                     Node(id: id(6), role: "AXList", children: chat),
-                    Node(id: id(7), role: "AXGroup", children: bar),
+                    area,
                 ]),
             ]),
         ]
         if sheet { children.append(Node(id: id(8), role: "AXSheet")) }
+        if folderRequest {
+            children.append(Node(
+                id: id(30), role: "AXSheet", detail: "提示", children: [
+                    Node(id: id(31), role: "AXButton", detail: "取消"),
+                    Node(id: id(32), role: "AXButton", detail: "允許"),
+                ]))
+        }
         return Node(id: base, role: "AXWindow", children: children)
     }
 
@@ -202,6 +348,18 @@ final class FakeApp: UIDriver {
     func press(_ node: Node) throws {
         presses.append(node.id)
         switch node.id {
+        case 1020: folderMenuOpen = true
+        case 5020: locationOpen = true
+        case 5023: (shown, locationOpen) = (Picker.base, false)
+        case 5060:
+            selectedFolders.append(selected)
+            pickerOpen = false
+            if onSelect == .connects, selected.count == 1 {
+                folder = (selected[0] as NSString).lastPathComponent
+            }
+            sheet = onSelect == .otherSheet
+            folderRequest = onSelect == .asks
+        case 5061: if cancelWorks { pickerOpen = false }
         case 2: task = true
         case 3:
             let next = (models.firstIndex(of: model) ?? -1) + 1
@@ -229,5 +387,33 @@ final class FakeApp: UIDriver {
         if !text.isEmpty { onText() }
     }
 
-    func dismiss(_ node: Node) throws { menuOpen = false }
+    func dismiss(_ node: Node) throws {
+        switch node.id {
+        case 1021: folderMenuOpen = false
+        case 5021: locationOpen = false
+        default: menuOpen = false
+        }
+    }
+
+    // Some real picker actions report errors although they work.
+
+    func pressCommand(_ node: Node) throws {
+        commands.append(node.id)
+        (folderMenuOpen, pickerOpen) = (false, opensPicker)
+        throw Failure(.uiUnreadable, "timed out")
+    }
+
+    func open(_ field: Node) throws {
+        opened.append(field.path)
+        if opensFolders {
+            (shown, selected) = (opensInstead ?? field.path, [])
+        }
+        throw Failure(.uiUnreadable, "not supported")
+    }
+
+    func selectRow(_ row: Node, in list: Node) throws {
+        selected = selectsInstead ?? row.children.map(\.path)
+    }
+
+    func isOwnPanel(_ window: Node) -> Bool { ownPanel }
 }

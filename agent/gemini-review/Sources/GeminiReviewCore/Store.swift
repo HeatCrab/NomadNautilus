@@ -33,6 +33,11 @@ public struct Round: Codable {
 public struct Review: Codable {
     public var id: String
     public var rounds: [Round]
+    /// Written once by prepare: the review directory and its connected
+    /// folder. Missing in older state files, which connect then refuses.
+    var origin: [DirectoryMark]?
+    /// Saved before a folder is selected, so that it is tried only once.
+    var connectTried: Bool?
 
     public var folder: String { "gr-\(id)" }
 
@@ -96,15 +101,7 @@ public final class Store {
         guard !(root + "/").hasPrefix(source + "/") else {
             throw Failure(.usage, "review directory is inside the source")
         }
-        var ancestor = parent
-        while true {
-            guard !Files.exists(ancestor + "/.git") else {
-                throw Failure(.usage, "review directory must be outside "
-                    + "any Git repository")
-            }
-            if ancestor == "/" || ancestor.isEmpty { break }
-            ancestor = (ancestor as NSString).deletingLastPathComponent
-        }
+        try checkNoRepository(from: parent)
         // Validate all input before creating anything.
         let copy = try SourceCopy(source)
         let text = try readBrief(brief)
@@ -114,8 +111,109 @@ public final class Store {
         let store = Store(root: root, review: review)
         try Files.makeDirectory(store.connected)
         try Files.makeDirectory(root + "/results")
+        // Some volumes cannot be marked. Only connect needs the marks.
+        store.review.origin = try? [
+            Files.mark(root), Files.mark(store.connected),
+        ]
         try store.add(text, copy)
         return (store, copy.skipped)
+    }
+
+    private static func checkNoRepository(from path: String) throws {
+        var ancestor = path
+        while true {
+            guard !Files.exists(ancestor + "/.git") else {
+                throw Failure(.usage, "review directory must be outside "
+                    + "any Git repository")
+            }
+            if ancestor == "/" || ancestor.isEmpty { break }
+            ancestor = (ancestor as NSString).deletingLastPathComponent
+        }
+    }
+
+    /// Accepts only the untouched first round of a review that prepare made
+    /// at this very place. Returns the mark of the folder to connect.
+    func checkConnectable() throws -> DirectoryMark {
+        func refuse(_ reason: String) -> Failure {
+            Failure(.state, "cannot connect automatically: \(reason)")
+        }
+        let round = current
+        guard review.rounds.count == 1, round.number == 1,
+              round.status == .ready, round.trial != true
+        else { throw refuse("only a new, unsent review is allowed") }
+        guard review.connectTried != true else {
+            throw refuse("a selection was already tried; check the app, "
+                + "then connect by hand or prepare a new review")
+        }
+        func isHex(_ text: String, _ count: Int) -> Bool {
+            text.count == count
+                && text.allSatisfy { "0123456789abcdef".contains($0) }
+        }
+        guard isHex(review.id, 10), isHex(round.nonce, 12) else {
+            throw refuse("the saved state is not valid")
+        }
+        guard let origin = review.origin, origin.count == 2 else {
+            throw refuse("the review has no creation record; prepare a new "
+                + "one")
+        }
+        let marks = try [Files.mark(root), Files.mark(connected)]
+        guard marks == origin, marks[0].device == marks[1].device else {
+            throw refuse("the directory is not the one prepare created")
+        }
+        guard Picker.isSimple(connected),
+              Picker.steps(to: connected).dropFirst().allSatisfy({ path in
+                  var info = stat()
+                  return lstat(path, &info) == 0 && info.st_uid == getuid()
+                      && info.st_mode & S_IFMT == S_IFDIR
+                      && info.st_mode & 0o022 == 0
+              })
+        else {
+            throw refuse("it must be below \(Picker.base), with simple names "
+                + "and in directories that only this user can change")
+        }
+        try Self.checkNoRepository(from: connected)
+        try checkOnlyPreparedFiles(round, refuse)
+        return marks[1]
+    }
+
+    private func checkOnlyPreparedFiles(
+        _ round: Round, _ refuse: (String) -> Failure
+    ) throws {
+        let files = Set(round.manifest.keys.map { "\(round.directory)/\($0)" })
+        var directories: Set<String> = []
+        for file in files {
+            var parent = (file as NSString).deletingLastPathComponent
+            while !parent.isEmpty, parent != "/" {
+                directories.insert(parent)
+                parent = (parent as NSString).deletingLastPathComponent
+            }
+        }
+        var found: Set<String> = []
+        let names = FileManager.default.enumerator(atPath: connected)
+        while let path = names?.nextObject() as? String {
+            var info = stat()
+            guard lstat("\(connected)/\(path)", &info) == 0,
+                  info.st_uid == getuid(),
+                  (path as NSString).lastPathComponent != ".git"
+            else { throw refuse("the folder holds an unexpected item") }
+            let isFile = info.st_mode & S_IFMT == S_IFREG
+                && info.st_nlink == 1 && files.contains(path)
+            let isDirectory = info.st_mode & S_IFMT == S_IFDIR
+                && directories.contains(path)
+            guard isFile || isDirectory else {
+                throw refuse("the folder holds an unexpected item")
+            }
+            found.insert(path)
+        }
+        guard !files.isEmpty, found == files.union(directories),
+              changedFiles().isEmpty
+        else { throw refuse("the prepared files were changed") }
+    }
+
+    func markConnectTried() throws {
+        var next = review
+        next.connectTried = true
+        try save(next)
     }
 
     public static func open(_ path: String) throws -> Store {

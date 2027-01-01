@@ -2,9 +2,11 @@
 
 Date: 2027-01-01. Swift 6.4.4, arm64, macOS 27.2.
 
-The debug build passed all 100 offline tests. A live trial on Gemini for
-Mac completed two rounds in one conversation. The app did not expose a
-thinking level, so the trial cannot establish Neon High behavior.
+The debug build passed all 137 offline tests. On the real app, `connect`
+selected the prepared folder. After the user granted access, a send dry run
+confirmed the connection. A separate, earlier trial completed two rounds in
+one conversation. The app did not expose a thinking level, so the trial
+cannot establish Neon High behavior.
 
 ## Commands and results
 
@@ -13,11 +15,11 @@ Run from this directory:
 | Command | Result |
 | --- | --- |
 | `rtk proxy swift build` | Build complete, no warnings |
-| `rtk proxy swift test` | 100 tests, 0 failures |
+| `rtk proxy swift test` | 137 tests, 0 failures |
 | `rtk proxy .build/debug/gemini-review --help` | Help shown |
 | `rtk proxy .build/debug/gemini-review route` | `"route" : "app"` |
 
-The initial CLI checks preceded the trial option. A later live quota
+The initial CLI checks preceded the trial option and `connect`. A later live quota
 check also selected the app. Only offline tests covered exit codes 9 and 10.
 
 ## Live trial
@@ -63,7 +65,8 @@ A string in the resources does not prove which control shows it.
 
 The tests use a fake app with an invented window layout, a fake clock and
 made-up quota reports in the observed agy format. They touch only temporary
-directories and one lock file in the user's temporary directory. They run
+directories, in the user's temporary directory and for `connect` in
+`/private/tmp`, and one lock file. They remove the directories. They run
 system tools such as `/bin/echo` in place of agy.
 
 ## Quota gate
@@ -90,6 +93,88 @@ Other tests confirm that:
 - an uncertain send is not redirected to agy;
 - a quota reset during typing removes the text and sends nothing;
 - made-up bypass options are rejected, and the report is never printed.
+
+## Folder connection
+
+### Seen on the real app
+
+The commissioning engineer ran the built command on macOS 27.2.1 with
+Gemini 1.159.5.1849 in Traditional Chinese:
+
+| Run | Result |
+| --- | --- |
+| `connect --dry-run` | `pathProven` was true and the picker was cancelled |
+| `connect` | Pressed `選取資料夾`. Gemini then asked separately for folder access. The operator verified that the request named the exact path |
+| `send --native-neon-trial --dry-run` with the access prompt still visible | Stopped with code 6 before entering text |
+| `send --native-neon-trial --dry-run` after the user granted access | The folder label matched, the full path matched `connectFolder`, and the round stayed `ready` |
+| Review without a creation record | Refused |
+| Review with an unexpected extra file | Refused |
+
+The request was an `AXSheet` described as `提示`, with the `AXButton` elements
+`取消` and `允許`. The user answered it. The original `connect`
+returned code 5 while the request was open. The updated `connect` reports
+code 6 in the offline test for the same prompt. The operator verified the
+connection without repeating the selection or sending a message.
+
+Before that, the engineer found these facts with separate Accessibility calls:
+
+- Pressing `資料夾` can report a timeout but opens a menu. Its outer
+  `新增資料夾…` item only wraps an inner one, which opens the picker.
+- The picker is a normal window of Gemini's own process, with the identifier
+  `open-panel` and the text `選擇 Gemini 要存取的資料夾`.
+- The rows of `ListView` report full paths through the `AXURL` of their name
+  field. `AXOpen` on that field opens the folder, although it reports error
+  -25205. Setting `AXSelectedRows` selects a row.
+- The location menu lists the parent folders before a separator.
+- Posted keys did not reach the picker. The tool contains no keyboard code.
+
+### Tested offline
+
+37 tests cover `connect`. The folder checks use real temporary directories.
+Gemini and the picker are fakes with the layout above.
+
+| Area | Confirmed offline |
+| --- | --- |
+| Folder identity | Refuses a moved, copied, replaced or linked folder, a crafted name, open permissions, a later Git repository and old state files. No quota query or UI access happens |
+| Contents | Refuses extra, changed, missing or linked files, also if they appear during navigation |
+| Location | Refuses a folder outside `/private/tmp`, unusual names, and parent directories that others can write to |
+| Window | Refuses anything but one blank Task Neon window without an attachment or open prompt. Accepts the app's helper window, which shows no model |
+| Folder menu | Presses only the inner `新增資料夾…`. Refuses a missing, doubled or different item |
+| Navigation | Works from `/private/tmp`, from any folder on the way, and from elsewhere through the location menu. Refuses a missing or doubled folder, a row without a path, a wrong destination, and a `tmp` that is only a recent folder |
+| Path proof | Refuses no selection, a second selection, the parent and a neighbor |
+| Late changes | Refuses if the selection, shown folder, mode, model, draft, quota or contents change before the press |
+| Picker | Refuses one that is already open, not the main window, not Gemini's own or labelled differently. Cancels only a picker it recognized |
+| Permission | Never answers a request, also when the select button is named Allow. A request after the selection gives code 6 and no retry. Once a person allows it, `send --dry-run` passes |
+| One attempt | Saves the attempt first. An unknown outcome, including another dialog, gives code 5 and no retry |
+| Dry run | Selects nothing, closes the picker and can be repeated |
+| Doctor | Shows picker structure and counts, but no names or paths |
+
+No gates were broken on purpose to test this version of `connect`.
+
+### To check on the real app
+
+Use a review of harmless files below `/private/tmp`, in a blank Task window:
+
+1. Open the picker by hand and run `doctor`. Under `picker`, expect
+   `recognized`, `main` and `locationPopup` to be true, and `rowsWithPath`
+   to equal `rows`. `treeComplete` must be true, also for a long list.
+   Cancel the picker.
+2. Bring Gemini to the front and run `connect --dry-run`. Expect
+   `pathProven`, a closed picker and no connected folder.
+3. Repeat it after leaving the picker in another folder, to test the
+   location menu.
+4. Run `connect` once. If Gemini asks for permission, expect exit code 6.
+   Check that the request names exactly the printed path, then decide
+   yourself. Do not repeat `connect` after code 5 or 6.
+5. If you allowed it, run `send --dry-run`, plus `--native-neon-trial` for a
+   trial. It must find the connected folder.
+
+The updated `connect` exit code 6 still needs a live test. The separate
+`send` dry run returned code 6 while the permission request was open.
+
+The creation record prevents mistakes, not tampering: another program of the
+same user could forge it. A small race also remains between the last path
+check and the press.
 
 ## Native Neon trial
 
@@ -145,8 +230,10 @@ done before the combined label, follow-up and trial changes, and not repeated.
 
 ## Not proven
 
-1. **Permission prompts.** The live trial did not exercise the response
-   to a permission request.
+1. **Permission prompts.** One request was seen live, after `connect`. The
+   original `connect` left it alone and reported code 5. The new code 6
+   from `connect` has only been tested offline. The separate `send` dry run
+   returned code 6 on the real app.
 2. **UI strings as shown.** Some are known from the live run, the resources
    or the brief. Others are guesses, including the English Stop and most
    permission buttons. If one of those is wrong, that state goes unnoticed.

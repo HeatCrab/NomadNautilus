@@ -98,6 +98,58 @@ final class LiveDriver: UIDriver {
             current(node), kAXCancelAction as CFString), "cancel")
     }
 
+    func pressCommand(_ node: Node) throws {
+        let target = try current(node)
+        var value: AnyObject?
+        let enabled = AXUIElementCopyAttributeValue(
+            target, kAXEnabledAttribute as CFString, &value)
+        var actions: CFArray?
+        AXUIElementCopyActionNames(target, &actions)
+        guard [.attributeUnsupported, .noValue].contains(enabled),
+              actions as? [String] == [kAXPressAction]
+        else {
+            throw Failure(.uiUnreadable, "the command is not as expected")
+        }
+        try check(AXUIElementPerformAction(
+            target, kAXPressAction as CFString), "press")
+    }
+
+    func open(_ field: Node) throws {
+        let target = try current(field)
+        try checkPath(target, field)
+        let status = AXUIElementPerformAction(target, "AXOpen" as CFString)
+        // The picker reports this error although it opens the folder.
+        if status != .attributeUnsupported { try check(status, "open") }
+    }
+
+    func selectRow(_ row: Node, in list: Node) throws {
+        let outline = try current(list)
+        let target = try current(row)
+        guard let field = row.children.first else {
+            throw Failure(.uiUnreadable, "the row has no name")
+        }
+        try checkPath(current(field), field)
+        try check(AXUIElementSetAttributeValue(
+            outline, kAXSelectedRowsAttribute as CFString,
+            [target] as CFArray), "select the row")
+    }
+
+    /// Rows are reused while a list scrolls or reloads.
+    private func checkPath(_ target: AXUIElement, _ field: Node) throws {
+        guard !field.path.isEmpty,
+              Self.filePath(copy(target, kAXURLAttribute)) == field.path
+        else { throw Failure(.uiUnreadable, "the row changed before use") }
+    }
+
+    func isOwnPanel(_ window: Node) -> Bool {
+        var pid: pid_t = 0
+        guard let target = try? current(window),
+              AXUIElementGetPid(target, &pid) == .success
+        else { return false }
+        let modal = copy(target, kAXModalAttribute) as? NSNumber
+        return pid == process.processIdentifier && modal?.boolValue == false
+    }
+
     /// Refuses if the element changed since the snapshot was taken, which
     /// also keeps text typed by the user in between from being replaced.
     private func current(_ node: Node) throws -> AXUIElement {
@@ -123,23 +175,98 @@ final class LiveDriver: UIDriver {
     }
 
     private func read(
-        _ element: AXUIElement, depth: Int, skippingFirstChild: Bool = false
+        _ element: AXUIElement, depth: Int, skippingFirstChild: Bool = false,
+        inPicker: Bool = false
     ) -> Node {
+        var (node, children) = attributes(element)
+        if inPicker, node.role == "AXOutline" {
+            // The other outline is the sidebar, which proves nothing.
+            return node.identifier == PickerID.list
+                ? readList(element, node) : node
+        }
+        let inPicker = inPicker
+            || (depth == 0 && node.identifier == PickerID.window)
+        // The first menu is the system Apple menu, not part of the app.
+        if skippingFirstChild { children = Array(children.dropFirst()) }
+        for child in children {
+            guard hasBudget, depth < Self.maxDepth else {
+                complete = false
+                break
+            }
+            node.children.append(
+                read(child, depth: depth + 1, inPicker: inPicker))
+        }
+        return node
+    }
+
+    private var hasBudget: Bool {
+        count < Self.maxNodes
+            && ProcessInfo.processInfo.systemUptime < deadline
+    }
+
+    /// Reads only the name field of each row. The other columns would
+    /// multiply the time for a long list.
+    private func readList(_ element: AXUIElement, _ list: Node) -> Node {
+        var list = list
+        guard let rows = inspect(element, kAXRowsAttribute) as? [AXUIElement]
+        else {
+            complete = false
+            return list
+        }
+        let chosen = inspect(element, kAXSelectedRowsAttribute)
+            as? [AXUIElement] ?? []
+        let selected = Set(chosen.map(id))
+        for element in rows {
+            guard hasBudget else {
+                complete = false
+                break
+            }
+            var (row, cells) = attributes(element)
+            // Both ways to report a selection must agree.
+            if row.selected != selected.contains(row.id) { complete = false }
+            row.children = nameField(cells).map { [$0] } ?? []
+            list.children.append(row)
+        }
+        if !selected.isSubset(of: list.children.map(\.id)) {
+            complete = false
+        }
+        return list
+    }
+
+    private func nameField(_ cells: [AXUIElement]) -> Node? {
+        for cell in cells {
+            let fields = inspect(cell, kAXChildrenAttribute)
+                as? [AXUIElement] ?? []
+            for field in fields {
+                let node = attributes(field, withPath: true).node
+                if node.role == "AXTextField", !node.path.isEmpty {
+                    return node
+                }
+            }
+        }
+        return nil
+    }
+
+    /// One call for everything except the children's own attributes.
+    private func attributes(
+        _ element: AXUIElement, withPath: Bool = false
+    ) -> (node: Node, children: [AXUIElement]) {
         count += 1
-        let names = [
+        var names = [
             kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute,
             kAXDescriptionAttribute, kAXValueAttribute,
             kAXPlaceholderValueAttribute, kAXIdentifierAttribute,
             kAXEnabledAttribute, kAXSelectedAttribute,
             kAXMenuItemMarkCharAttribute, kAXChildrenAttribute,
         ]
+        if withPath { names.append(kAXURLAttribute) }
         var result: CFArray?
         let status = AXUIElementCopyMultipleAttributeValues(
             element, names as CFArray, [], &result)
         let values = result as? [AnyObject] ?? []
         guard status == .success, values.count == names.count else {
             complete = false
-            return Node(id: id(element), role: "", enabled: false)
+            return (Node(id: id(element), role: "", enabled: false), [])
         }
         for value in values where isReadError(value) { complete = false }
 
@@ -147,25 +274,12 @@ final class LiveDriver: UIDriver {
         let field = ["AXTextArea", "AXTextField"].contains(role)
         let toggle = ["AXRadioButton", "AXCheckBox", "AXTab"].contains(role)
         var settable: DarwinBoolean = false
-        if field {
+        if field, !withPath {
             AXUIElementIsAttributeSettable(
                 element, kAXValueAttribute as CFString, &settable)
         }
-        var children = values[10] as? [AXUIElement] ?? []
-        // The first menu is the system Apple menu, not part of the app.
-        if skippingFirstChild { children = Array(children.dropFirst()) }
-        var nodes: [Node] = []
-        for child in children {
-            guard count < Self.maxNodes, depth < Self.maxDepth,
-                  ProcessInfo.processInfo.systemUptime < deadline
-            else {
-                complete = false
-                break
-            }
-            nodes.append(read(child, depth: depth + 1))
-        }
         let on = toggle && (values[4] as? NSNumber)?.intValue == 1
-        return Node(
+        let node = Node(
             id: id(element), role: role, subrole: string(values[1]),
             title: string(values[2]), detail: string(values[3]),
             value: string(values[4]), placeholder: string(values[5]),
@@ -173,7 +287,24 @@ final class LiveDriver: UIDriver {
             enabled: (values[7] as? NSNumber)?.boolValue ?? false,
             selected: on || (values[8] as? NSNumber)?.boolValue == true
                 || !string(values[9]).isEmpty,
-            editable: settable.boolValue, children: nodes)
+            editable: settable.boolValue,
+            path: withPath ? Self.filePath(values[11]) : "")
+        return (node, values[10] as? [AXUIElement] ?? [])
+    }
+
+    private static func filePath(_ value: AnyObject?) -> String {
+        guard let url = value as? URL, url.isFileURL else { return "" }
+        return (url as NSURL).filePathURL?.path ?? url.path
+    }
+
+    /// Like `copy`, but a failed read makes the snapshot incomplete.
+    private func inspect(_ element: AXUIElement, _ name: String) -> AnyObject? {
+        var value: AnyObject?
+        let status = AXUIElementCopyAttributeValue(
+            element, name as CFString, &value)
+        if [.cannotComplete, .invalidUIElement, .apiDisabled]
+            .contains(status) { complete = false }
+        return status == .success ? value : nil
     }
 
     private func id(_ element: AXUIElement) -> Int {

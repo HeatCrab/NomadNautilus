@@ -112,23 +112,34 @@ or failed check. Never infer permission to send from an error.
 For the app, follow `agent/gemini-review/README.md` in that checkout.
 Use a neutral brief and only the relevant files in a sanitized snapshot.
 
-1. Run `prepare --review DIR --brief FILE --source SRC` with a new DIR
-   outside the repository. Inspect the file list. Run `setup --review DIR`
-   in a fresh Task window. Have the user connect only the printed
-   `connectFolder`. Leave permission decisions to the user.
+1. For a new review create a private parent with
+   `mktemp -d /private/tmp/gemini-review.XXXXXXXX` and use its new
+   `review` child as DIR. Run `prepare --review DIR --brief FILE --source SRC`
+   and inspect the file list. Bring a fresh, empty Gemini Task to the
+   foreground. Run `setup --review DIR`.
 2. Use verified Neon High when available. Only if Task shows Neon and
    setup fails solely because the thinking level is absent on version
-   1.159.5.1849, add `--native-neon-trial` to **every** dry run and send.
-   This trial can satisfy Stage 1. Report it as native Neon with unknown
-   thinking level and preserve `formalReview=false`. Never claim High.
-3. Run `send --review DIR --dry-run`, then `send --review DIR` once and
+   1.159.5.1849, add `--native-neon-trial` to each `send`, including
+   `send --dry-run`. This trial can satisfy Stage 1. Report it as native
+   Neon with unknown thinking level and preserve `formalReview=false`.
+   Never claim High.
+3. On the first round only, use `connect --review DIR --dry-run` and
+   then `connect --review DIR` in list view. Require the exact printed
+   `connectFolder` and a confirmed connection before sending. If the picker
+   cannot prove the path, stop for manual selection of that isolated
+   directory only. On exit 6 leave the permission decision to the user.
+   After a grant, verify the attachment with the send dry run below.
+   On exit 5 from `connect`, check the attachment with the user.
+   Never retry an uncertain selection or replace an existing attachment.
+4. Run `send --review DIR --dry-run`, then `send --review DIR` once and
    `wait --review DIR`. Inspect the result, `changedByReviewer` and
    `selectorsAfterSend` before accepting a verdict. Resolve any discrepancy.
    For revisions use `followup --review DIR --brief FILE` in the same
    conversation, adding `--source SRC` for a complete revised snapshot.
-   Repeat the dry run, send and wait.
-4. Recheck the exit code at each step. On exit 5 resolve the uncertain
-   send first. On exit 9 send only the unsent work through Antigravity.
+   Repeat only the send dry run, send and wait.
+5. Recheck the exit code at each step. On exit 5 from `send`, resolve the
+   uncertain send first. On exit 9 send only the unsent work through
+   Antigravity.
    When switching channels, supply the full current review context and
    preserve the round count. A real send returning 9 closes that app
    review. Use a new directory if switching back. Never share Stage 1

@@ -14,6 +14,8 @@ public struct Node {
     public var enabled: Bool
     public var selected: Bool
     public var editable: Bool
+    /// File path the element reports. Read only for rows of a folder picker.
+    public var path: String
     public var children: [Node]
 
     public init(
@@ -21,8 +23,9 @@ public struct Node {
         detail: String = "", value: String = "", placeholder: String = "",
         identifier: String = "", enabled: Bool = true,
         selected: Bool = false, editable: Bool = false,
-        children: [Node] = []
+        path: String = "", children: [Node] = []
     ) {
+        self.path = path
         self.id = id
         self.role = role
         self.subrole = subrole
@@ -96,6 +99,14 @@ public protocol UIDriver {
     func press(_ node: Node) throws
     func setText(_ node: Node, _ text: String) throws
     func dismiss(_ node: Node) throws
+    /// Presses an item that does not say whether it is enabled and that
+    /// offers no other action.
+    func pressCommand(_ node: Node) throws
+    /// Opens a listed folder, given the field that reports its path.
+    func open(_ field: Node) throws
+    func selectRow(_ row: Node, in list: Node) throws
+    /// True if the window belongs to the app's process and is not modal.
+    func isOwnPanel(_ window: Node) -> Bool
 }
 
 public protocol Clock {
@@ -133,6 +144,9 @@ public struct Failure: Error, CustomStringConvertible {
         case mode, model, thinking
         case textNotAccepted = "text-not-accepted"
         case sendUncertain = "send-uncertain"
+        case picker
+        case pathUnproven = "path-unproven"
+        case connectUncertain = "connect-uncertain"
         case timeout
         case invalidResult = "invalid-result"
         case snapshotRejected = "snapshot-rejected"
@@ -157,7 +171,7 @@ public struct Failure: Error, CustomStringConvertible {
         case .usage: return 2
         case .accessibilityDenied, .appUnavailable, .appIdentity,
              .appVersion: return 3
-        case .sendUncertain: return 5
+        case .sendUncertain, .connectUncertain: return 5
         case .needsUser: return 6
         case .timeout: return 7
         case .invalidResult: return 8

@@ -23,6 +23,16 @@ enum Vocabulary {
         "Stop", "Stop response", "Stop generating", "停止", "停止回應",
         "停止回覆", "停止生成",
     ]
+
+    // For connect. Seen live; only zh-Hant is supported.
+    static let folder = "資料夾"
+    /// Shown next to a connected folder.
+    static let remove = "移除"
+    static let addFolder = "新增資料夾…"
+    static let pickerMarker = "選擇 Gemini 要存取的資料夾"
+    static let pickerSelect = "選取資料夾"
+    static let pickerCancel = "取消"
+
     static let permission = [
         "Allow", "Allow once", "Always allow", "Approve", "Deny",
         "Don't allow", "Don’t allow", "允許", "允許一次", "一律允許",
@@ -39,6 +49,8 @@ enum Vocabulary {
 
     static let all = nextModel + chooseModel + thinking + switchToTask
         + switchToChat + task + chat + ongoingTask + send + stop + permission
+        + [folder, remove, addFolder, pickerMarker, pickerSelect]
+        + [pickerCancel]
         + replyActions + levels.flatMap { $0 }
 
     static func has(_ list: [String], _ text: String) -> Bool {

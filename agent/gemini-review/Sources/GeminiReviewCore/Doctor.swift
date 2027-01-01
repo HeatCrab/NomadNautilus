@@ -29,7 +29,7 @@ public enum Doctor {
             } catch { out["problem"] = "\(error)" }
             return out
         }
-        return [
+        var report: [String: Any] = [
             "bundleID": snapshot.app.bundleID,
             "version": snapshot.app.version,
             "knownVersion": snapshot.app.version == Flow.knownVersion,
@@ -37,6 +37,25 @@ public enum Doctor {
             "treeComplete": snapshot.complete,
             "windows": windows,
         ]
+        if let window = snapshot.windows.first(where: {
+            $0.identifier == PickerID.window
+        }) {
+            // Counts only: a folder picker lists the user's files.
+            let rows = window.all { $0.identifier == PickerID.list }
+                .flatMap(\.children).filter { $0.role == "AXRow" }
+            let picker = Picker(window)
+            report["picker"] = [
+                "recognized": picker != nil,
+                "main": window.id == snapshot.mainWindowID,
+                "rows": rows.count,
+                "rowsWithPath": rows.filter {
+                    !$0.all { !$0.path.isEmpty }.isEmpty
+                }.count,
+                "selectedRows": rows.filter(\.selected).count,
+                "locationPopup": picker?.locationPopup != nil,
+            ]
+        }
+        return report
     }
 
     /// Text is hidden by default because it can hold chat titles and chats.
@@ -44,12 +63,28 @@ public enum Doctor {
     public static func tree(_ snapshot: Snapshot, labels: Bool) -> String {
         var lines: [String] = []
         for root in snapshot.windows + [snapshot.menuBar].compactMap({ $0 }) {
+            let inPicker = root.identifier == PickerID.window
+            var items = 0
             root.walk { node, path in
+                // Rows in a picker are files: show no text, not even its
+                // length, and only enough of them to see the structure.
+                if inPicker, path.contains(where: {
+                    $0.role == "AXOutline"
+                }) {
+                    items += 1
+                    guard items <= 20 || node.selected else { return }
+                    lines.append(String(repeating: "  ", count: path.count)
+                        + node.role + (node.path.isEmpty ? "" : " has-path")
+                        + (node.selected ? " selected" : ""))
+                    return
+                }
                 let listed = path.contains {
                     ["AXOutline", "AXList", "AXTable"].contains($0.role)
                 }
                 let quiet = node.role == "AXStaticText"
                     || node.role == "AXWindow" || listed
+                    // Other controls in a picker can show folder names.
+                    || (inPicker && node.role != "AXButton")
                 func show(_ text: String, _ open: Bool) -> String {
                     let clean = Store.sanitize(text)
                         .replacingOccurrences(of: "\n", with: " ")
@@ -67,6 +102,9 @@ public enum Doctor {
                     ("value", node.value, false),
                 ] where !text.isEmpty {
                     line += " \(key)=\(show(text, open))"
+                }
+                if inPicker, !node.identifier.isEmpty {
+                    line += " id=\"\(Store.sanitize(node.identifier))\""
                 }
                 if node.selected { line += " selected" }
                 if node.editable { line += " editable" }

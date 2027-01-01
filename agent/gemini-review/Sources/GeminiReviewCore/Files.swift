@@ -1,7 +1,37 @@
 import CryptoKit
 import Foundation
 
+/// Identity of one directory. A copy, a move or a replacement at the same
+/// path gives a different mark.
+struct DirectoryMark: Codable, Equatable {
+    var path: String
+    var device: Int64
+    var inode: UInt64
+    var bornSeconds: Int64
+    var bornNanoseconds: Int64
+}
+
 enum Files {
+    /// Accepts only a private, local directory of this user whose path has
+    /// no symlink.
+    static func mark(_ path: String) throws -> DirectoryMark {
+        var info = stat()
+        var volume = statfs()
+        guard try realPath(path) == path, lstat(path, &info) == 0,
+              info.st_mode & S_IFMT == S_IFDIR
+        else { throw Failure(.state, "not a real directory: \(path)") }
+        guard info.st_uid == getuid(), info.st_mode & 0o077 == 0 else {
+            throw Failure(.state, "not private to this user: \(path)")
+        }
+        guard statfs(path, &volume) == 0,
+              volume.f_flags & UInt32(MNT_LOCAL) != 0
+        else { throw Failure(.state, "not on a local volume: \(path)") }
+        return DirectoryMark(
+            path: path, device: Int64(info.st_dev), inode: info.st_ino,
+            bornSeconds: Int64(info.st_birthtimespec.tv_sec),
+            bornNanoseconds: Int64(info.st_birthtimespec.tv_nsec))
+    }
+
     /// Foundation's resolver drops /private, which then looks like a symlink
     /// to O_NOFOLLOW_ANY, so use realpath(3).
     static func realPath(_ path: String) throws -> String {
