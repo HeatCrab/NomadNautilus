@@ -28,6 +28,11 @@ enum Vocabulary {
     static let folder = "資料夾"
     /// Shown next to a connected folder.
     static let remove = "移除"
+    static let removeLabels = ["Remove", remove]
+    static let attach = ["Attach", "附加"]
+    /// Other buttons seen live next to the message field, with exact names.
+    static let shareScreen = ["分享螢幕畫面"]
+    static let microphone = ["使用麥克風 (⌘D)", "使用麥克風"]
     static let addFolder = "新增資料夾…"
     static let pickerMarker = "選擇 Gemini 要存取的資料夾"
     static let pickerSelect = "選取資料夾"
@@ -50,7 +55,8 @@ enum Vocabulary {
     static let all = nextModel + chooseModel + thinking + switchToTask
         + switchToChat + task + chat + ongoingTask + send + stop + permission
         + [folder, remove, addFolder, pickerMarker, pickerSelect]
-        + [pickerCancel]
+        + [pickerCancel] + removeLabels + attach
+        + shareScreen + microphone
         + replyActions + levels.flatMap { $0 }
 
     static func has(_ list: [String], _ text: String) -> Bool {

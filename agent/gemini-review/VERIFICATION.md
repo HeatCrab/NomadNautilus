@@ -2,11 +2,10 @@
 
 Date: 2027-01-01. Swift 6.4.4, arm64, macOS 27.2.
 
-The debug build passed all 137 offline tests. On the real app, `connect`
-selected the prepared folder. After the user granted access, a send dry run
-confirmed the connection. A separate, earlier trial completed two rounds in
-one conversation. The app did not expose a thinking level, so the trial
-cannot establish Neon High behavior.
+The debug build passed all 168 offline tests. The workspace checks below
+cover the fixed folder. An earlier trial with a separate folder completed
+two rounds in one conversation. The app did not expose a thinking level,
+so the trial cannot establish Neon High behavior.
 
 ## Commands and results
 
@@ -15,7 +14,7 @@ Run from this directory:
 | Command | Result |
 | --- | --- |
 | `rtk proxy swift build` | Build complete, no warnings |
-| `rtk proxy swift test` | 137 tests, 0 failures |
+| `rtk proxy swift test` | 168 tests, 0 failures |
 | `rtk proxy .build/debug/gemini-review --help` | Help shown |
 | `rtk proxy .build/debug/gemini-review route` | `"route" : "app"` |
 
@@ -93,6 +92,87 @@ Other tests confirm that:
 - an uncertain send is not redirected to agy;
 - a quota reset during typing removes the text and sends nothing;
 - made-up bypass options are rejected, and the report is never printed.
+
+## Workspace folder
+
+31 tests cover `workspace`, `prepare --workspace`, `attach` and `release`.
+They use temporary directories with an injected home directory and a fake
+app. Offline tests leave the real `~/GeminiReview` untouched.
+
+| Area | Confirmed offline |
+| --- | --- |
+| Creation | Creates a private folder, then only verifies it. Refuses a folder with contents, a link, a file, open permissions, a replaced or missing folder, and any path option |
+| Whole review | Two rounds in one conversation, release, then a second review. Only Send was pressed |
+| Request | Names the exact brief, snapshot and result file below `gr-…`, and the limits on reading, writing and tools |
+| One at a time | A second `prepare` is refused and creates nothing. A held lock is refused |
+| Identity | Refuses a swapped, copied or linked review folder, a copied review directory and foreign items, before the quota query and any UI access. Foreign names are not printed |
+| Late changes | A new item in the folder or a new attachment while the text is entered stops the send and removes the text |
+| Release | Refused for `sending` and `sent`. Works for `ready`, `done` and `redirected`, and after an interrupted move. Overwrites nothing and leaves foreign items |
+| Locations | Refuses a source or review directory that overlaps the folder, and a source that overlaps private review data |
+| Connected folder | Refuses none, `Desktop`, similar names, a second attachment, an unknown button, and the name in chat text only. Follow-ups are checked too |
+| Conversation | Refuses two matching windows, an earlier review and an ongoing conversation for a new review |
+| `attach` | Requires a blank foreground Task and one exact recent path. Checks late changes and avoids retrying an uncertain selection |
+| Draft | Ignores the mirrored draft value only on the immediate scroll parent. A draft cannot prove a send |
+| `connect` | Refused without a quota query or UI access |
+| Other reviews | Keep their request text and do not need the workspace |
+
+### Live workspace checks
+
+The debug build created a private folder and staged a test brief and one
+text file. A second prepare attempt failed because the folder was occupied.
+Before the folder was attached, the send dry run stopped with `no-target`.
+
+The operator attached the dedicated folder. The first attempt to send
+stopped before pressing Send because the scroll area mirrored the draft.
+The fix ignores the duplicate value only on the immediate parent of the
+composer. Other review IDs still block a new review.
+
+One native Neon trial was sent. The returned text matched the sample
+byte for byte. The tool detected no changes to the inputs or the visible
+selectors. Release moved the review back to its private directory and
+left the original workspace empty. A second review reused that directory.
+After opening a new conversation and switching from Chat to Task, the
+attachment was absent. The recent folder menu exposed the exact path
+`~/GeminiReview` separately from the displayed name.
+
+In the second Task, `attach --dry-run` stopped once when Gemini lost focus.
+With Gemini in front, the dry run found the path and closed the menu.
+Then `attach` reconnected the folder without another permission prompt.
+The send dry run passed. The second review stayed unsent. After release,
+the workspace was empty, with the same directory identity and private
+permissions. Both archived samples matched the originals. This checks one
+transition on Gemini 1.159.5.1849 in Traditional Chinese on macOS 27.2.1.
+
+### How to check the workspace
+
+1. Run `workspace` twice. Check that the folder is empty and private.
+2. Prepare a harmless review with `--workspace`. Connect `~/GeminiReview` by
+   hand in a new Task window and check the path in the permission request.
+3. Run `send --dry-run`, plus `--native-neon-trial` for a trial. If it
+   refuses with `no-target`, run `doctor --tree --labels` and compare the
+   buttons beside the message field with the list below.
+4. Confirm that the dry run stops if the expected attachment is missing or
+   an unrelated attachment is present.
+5. Finish one round and a follow-up, then run `release`. Check that the folder
+   is empty and that `DIR` holds the review.
+6. Prepare another review in a fresh Task. In the foreground, run
+   `attach --review DIR --dry-run`, then `attach --review DIR`. Check for
+   a permission request. Verify with a send dry run. Release the unsent
+   review and confirm the same folder is empty.
+
+The offline test models the following buttons beside the message field in
+Gemini 1.159.5.1849: `附加`, `移除`, `GeminiReview`, `分享螢幕畫面`,
+`Neon，選取模型` and `使用麥克風 (⌘D)`. Send replaces the microphone once there
+is text. An offline test uses this layout for a dry run and a send. The tool
+also accepts `使用麥克風` without the shortcut, which is a guess, and Stop. Any
+other button, or a second share or microphone button, is a refusal.
+
+The prompt cannot enforce file access limits. The recent menu exposes
+the full home-relative path. An existing attachment shows only its label,
+so the tool cannot distinguish two folders with the same name there.
+
+The saved folder identity ignores the device number, which can change after a
+restart. It prevents mistakes, not tampering by another program of this user.
 
 ## Folder connection
 
@@ -288,4 +368,5 @@ On code 10, check where agy is installed and that `agy usage --json` works.
    with the file and check `selectorsAfterSend`.
 9. Run `followup` without `--source`. With another chat open,
    `send` must refuse. Return to the right conversation and send again.
-10. Delete the review directory. Revoke the access if it is not needed.
+10. Run `release` if the review uses the workspace, then delete the review
+    directory. Revoke the access if it is not needed.

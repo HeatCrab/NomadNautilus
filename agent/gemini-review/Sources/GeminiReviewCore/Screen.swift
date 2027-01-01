@@ -74,9 +74,7 @@ struct Screen {
                           Vocabulary.has(modes, $0)
                       }
               }).isEmpty,
-              composer.names.contains(where: {
-                  Vocabulary.has(Vocabulary.ongoingTask, $0)
-              }),
+              asksForFollowUp,
               composerPath.count >= 2,
               let scroll = composerPath.last, scroll.role == "AXScrollArea"
         else { return false }
@@ -262,6 +260,63 @@ struct Screen {
         return area?.id == window.id ? nil : area
     }
 
+    /// The name that the message field has in an ongoing Task conversation.
+    var asksForFollowUp: Bool {
+        composer.names.contains {
+            Vocabulary.has(Vocabulary.ongoingTask, $0)
+        }
+    }
+
+    /// The single menu in the message area.
+    var folderMenu: Node? {
+        let found = composerArea?.children.filter {
+            $0.role == "AXMenu"
+        } ?? []
+        return found.count == 1 ? found[0] : nil
+    }
+
+    /// True if the button named exactly `folder` is the only attachment
+    /// next to the message field.
+    func connectsOnly(_ folder: String) -> Bool {
+        loneButton(folder, removeButtons: 1) != nil
+    }
+
+    /// The button that opens the folder menu, if nothing is attached.
+    var emptyFolderButton: Node? {
+        loneButton(Vocabulary.folder, removeButtons: 0)
+    }
+
+    /// The button with exactly this name, if all others next to the message
+    /// field are known. An unknown one may be another attachment.
+    private func loneButton(_ name: String, removeButtons: Int) -> Node? {
+        let buttons = composerArea?.children.filter {
+            $0.role == "AXButton" && $0.id != modelSelector?.id
+        } ?? []
+        func named(_ list: [String]) -> [Node] {
+            buttons.filter { node in
+                !node.names.isEmpty && node.names.allSatisfy {
+                    Vocabulary.has(list, $0)
+                }
+            }
+        }
+        // A folder could have the same name as one of these, so each may
+        // appear only once.
+        let others = [Vocabulary.shareScreen, Vocabulary.microphone].map {
+            list in buttons.filter { node in
+                !node.names.isEmpty && node.names.allSatisfy(list.contains)
+            }
+        }
+        let known = Set((named(
+            Vocabulary.send + Vocabulary.stop + Vocabulary.attach
+                + Vocabulary.removeLabels) + others.flatMap { $0 })
+            .map(\.id))
+        let rest = buttons.filter { !known.contains($0.id) }
+        return rest.count == 1 && Set(rest[0].names) == [name]
+            && others.allSatisfy { $0.count <= 1 }
+            && named(Vocabulary.removeLabels).count == removeButtons
+            ? rest[0] : nil
+    }
+
     var popup: Node? {
         window.all { ["AXPopover", "AXMenu"].contains($0.role) }.first
     }
@@ -360,6 +415,13 @@ struct Screen {
             // The window title can be a chat title, not proof of content.
             if node.id != composer.id, node.id != window.id,
                !path.contains(where: { $0.id == composer.id }) {
+                var node = node
+                // The scroll area right around the composer can repeat its
+                // text, which is then a draft and not content.
+                if node.id == composerPath.last?.id,
+                   node.role == "AXScrollArea", node.value == composer.value {
+                    node.value = ""
+                }
                 visit(node, path)
             }
         }

@@ -9,6 +9,13 @@ struct DirectoryMark: Codable, Equatable {
     var inode: UInt64
     var bornSeconds: Int64
     var bornNanoseconds: Int64
+
+    /// Ignores the path, which a move changes, and the device number, which
+    /// a restart can change.
+    func isSameFolder(as other: DirectoryMark) -> Bool {
+        inode == other.inode && bornSeconds == other.bornSeconds
+            && bornNanoseconds == other.bornNanoseconds
+    }
 }
 
 enum Files {
@@ -93,6 +100,23 @@ enum Files {
         guard mkdir(path, 0o700) == 0 else {
             throw Failure(.io, "cannot create \(path): "
                 + String(cString: strerror(errno)))
+        }
+    }
+
+    /// Moves exactly the marked directory in one step. Never overwrites.
+    static func move(
+        _ path: String, to target: String, _ expected: DirectoryMark
+    ) throws {
+        guard try mark(path).isSameFolder(as: expected) else {
+            throw Failure(.state, "not the prepared folder: \(path)")
+        }
+        guard renamex_np(path, target, UInt32(RENAME_EXCL)) == 0 else {
+            throw Failure(.io, "cannot move \(path) to \(target): "
+                + String(cString: strerror(errno)))
+        }
+        guard try mark(target).isSameFolder(as: expected) else {
+            throw Failure(.state, "the folder changed during the move: "
+                + target)
         }
     }
 

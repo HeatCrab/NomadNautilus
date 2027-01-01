@@ -150,6 +150,15 @@ final class LiveDriver: UIDriver {
         return pid == process.processIdentifier && modal?.boolValue == false
     }
 
+    /// Without a run loop, a kept NSRunningApplication can be out of date,
+    /// so this looks it up again and also asks the app itself.
+    func isFrontmost() -> Bool {
+        let now = NSRunningApplication(
+            processIdentifier: process.processIdentifier)
+        let front = copy(root, kAXFrontmostAttribute) as? NSNumber
+        return now?.isActive == true && front?.boolValue == true
+    }
+
     /// Refuses if the element changed since the snapshot was taken, which
     /// also keeps text typed by the user in between from being replaced.
     private func current(_ node: Node) throws -> AXUIElement {

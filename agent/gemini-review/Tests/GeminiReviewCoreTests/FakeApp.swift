@@ -62,6 +62,19 @@ final class FakeApp: UIDriver {
 
     var folderButton = false
     var folderMenuOpen = false
+    /// Lists recent folders with paths, as seen live with the workspace.
+    var listsWorkspace = false
+    var menuOpens = true
+    var menuCloses = true
+    var frontmost = true
+    /// Name of the microphone button. If set, the message area has all the
+    /// buttons of a live run, where Send replaces this one.
+    var microphone: String?
+    /// Puts the message field in a scroll area of its own that repeats the
+    /// field's text, as in a live run. Then `editArea` changes the area
+    /// around it, whose first child is that scroll area.
+    var mirrorsDraft = false
+    var editArea: (inout Node) -> Void = { _ in }
     /// Changes the open folder menu.
     var editMenu: (inout Node) -> Void = { _ in }
     var auxiliaryWindow = false
@@ -233,6 +246,17 @@ final class FakeApp: UIDriver {
                           detail: name, enabled: false),
                  ]),
         ])
+        if listsWorkspace {
+            func recent(_ id: Int, _ name: String) -> Node {
+                Node(id: id, role: "AXMenuItem", title: name, detail: name,
+                     value: "~/" + name, enabled: false)
+            }
+            menu.children[0] = Node(id: 1050, role: "AXMenuItem", children: [
+                Node(id: 1051, role: "AXScrollArea", children: [
+                    recent(1052, "GeminiReview"), recent(1053, "Desktop"),
+                ]),
+            ])
+        }
         editMenu(&menu)
         return menu
     }
@@ -282,6 +306,16 @@ final class FakeApp: UIDriver {
                 detail: folder == nil ? "資料夾" : "移除"))
         }
         if folderMenuOpen { bar.append(folderMenu) }
+        if let microphone {
+            bar.append(Node(id: id(42), role: "AXButton", detail: "附加"))
+            bar.append(Node(
+                id: id(43), role: "AXButton", detail: "分享螢幕畫面"))
+            if draft.isEmpty {
+                bar.removeAll { $0.id == id(12) }
+                bar.append(Node(
+                    id: id(44), role: "AXButton", detail: microphone))
+            }
+        }
         if busy {
             bar.append(Node(
                 id: id(17), role: "AXButton", title: say("Stop", "停止")))
@@ -304,9 +338,15 @@ final class FakeApp: UIDriver {
                      value: $0.element),
             ])
         }
-        let area = Node(
+        if mirrorsDraft {
+            bar[0] = Node(
+                id: id(45), role: "AXScrollArea", value: draft,
+                children: [bar[0]])
+        }
+        var area = Node(
             id: id(7), role: folderButton ? "AXScrollArea" : "AXGroup",
             children: bar)
+        if mirrorsDraft { editArea(&area) }
         var children = [
             Node(id: id(1), role: "AXRadioButton", title: say("Chat", "對話"),
                  selected: !task),
@@ -348,7 +388,9 @@ final class FakeApp: UIDriver {
     func press(_ node: Node) throws {
         presses.append(node.id)
         switch node.id {
-        case 1020: folderMenuOpen = true
+        case 1020:
+            folderMenuOpen = menuOpens
+            throw Failure(.uiUnreadable, "timed out")
         case 5020: locationOpen = true
         case 5023: (shown, locationOpen) = (Picker.base, false)
         case 5060:
@@ -389,7 +431,7 @@ final class FakeApp: UIDriver {
 
     func dismiss(_ node: Node) throws {
         switch node.id {
-        case 1021: folderMenuOpen = false
+        case 1021: folderMenuOpen = !menuCloses
         case 5021: locationOpen = false
         default: menuOpen = false
         }
@@ -399,7 +441,14 @@ final class FakeApp: UIDriver {
 
     func pressCommand(_ node: Node) throws {
         commands.append(node.id)
-        (folderMenuOpen, pickerOpen) = (false, opensPicker)
+        if node.id == 1052 {
+            folderMenuOpen = false
+            if onSelect == .connects { folder = node.title }
+            sheet = onSelect == .otherSheet
+            folderRequest = onSelect == .asks
+        } else {
+            (folderMenuOpen, pickerOpen) = (false, opensPicker)
+        }
         throw Failure(.uiUnreadable, "timed out")
     }
 
@@ -416,4 +465,6 @@ final class FakeApp: UIDriver {
     }
 
     func isOwnPanel(_ window: Node) -> Bool { ownPanel }
+
+    func isFrontmost() -> Bool { frontmost }
 }

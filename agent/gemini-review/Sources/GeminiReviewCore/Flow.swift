@@ -76,6 +76,7 @@ public final class Flow {
         let round = store.current
         try Self.checkSendable(round)
         try permit.check(clock.date)
+        try store.checkShared()
         let changed = store.changedFiles()
         guard changed.isEmpty else {
             throw Failure(.state, "round files changed since creation: "
@@ -107,6 +108,7 @@ public final class Flow {
                     + "button after entering the message")
             }
             button = found
+            try store.checkShared()
             try permit.check(clock.date)
             try store.setStatus(.sending, trial: trial)
         } catch {
@@ -268,25 +270,41 @@ public final class Flow {
         try checkPrompts(snapshot)
         let review = store.review
         let earlier = review.rounds.dropLast().last
+        let shared = review.shared != nil
+        let label = shared ? Workspace.name : review.folder
+        let connectByHand = Failure(.noTarget, "no matching window has the "
+            + "folder \(label), and nothing else, connected; connect "
+            + "\(store.folderToConnect) by hand"
+            + (earlier == nil ? " in a new Task window" : ""))
         let matches = snapshot.windows.compactMap {
             try? Screen(window: $0, in: snapshot)
         }.filter { screen in
             earlier.map { screen.showsMessage(review.token($0)) }
-                ?? screen.showsFolder(review.folder)
+                ?? (shared ? screen.connectsOnly(label)
+                    : screen.showsFolder(label))
         }
         guard let screen = matches.first else {
-            throw Failure(.noTarget, earlier == nil
-                ? "no window shows the connected folder \(review.folder); "
-                    + "connect it in a new Task window"
-                : "no window shows the previous round; open that "
-                    + "conversation and scroll to its last request")
+            throw earlier == nil ? connectByHand
+                : Failure(.noTarget, "no window shows the previous round; "
+                    + "open that conversation and scroll to its last request")
         }
         guard matches.count == 1 else {
             throw Failure(.ambiguousTarget, "several windows match")
         }
-        guard screen.reviewIDs.isSubset(of: [review.folder]) else {
+        guard !shared || screen.connectsOnly(label) else {
+            throw connectByHand
+        }
+        // The workspace label says nothing about the review, so a new
+        // conversation must not show any review at all.
+        let isNew = shared && earlier == nil
+        guard screen.reviewIDs.isSubset(of: isNew ? [] : [review.folder])
+        else {
             throw Failure(.foreignReview, "the window also shows another "
                 + "review")
+        }
+        guard !isNew || !screen.asksForFollowUp else {
+            throw Failure(.notFresh, "the window already holds a "
+                + "conversation")
         }
         guard !screen.busy else {
             throw Failure(.busy, "Gemini is still responding")
@@ -301,7 +319,7 @@ public final class Flow {
             }
             && earlier.map {
                 screen.isOngoingTask(
-                    folder: review.folder,
+                    folder: label,
                     requestStart: review.requestStart($0),
                     token: review.token($0))
             } == true

@@ -31,6 +31,78 @@ normal `send` refuses on the tested app. See [VERIFICATION.md](VERIFICATION.md).
 Build with `swift build -c release`. The program is
 `.build/release/gemini-review`.
 
+### With one fixed folder (recommended)
+
+Use the same folder, `~/GeminiReview`, for every Task. Only the active review
+is visible there. Check the attachment on each new Task. Gemini controls
+whether it remembers your selection and access grant. In the live test,
+the new Task had no attachment. `attach` restored it without another
+permission prompt.
+
+```sh
+# Once: create the folder. Running it again only checks it.
+gemini-review workspace
+
+# For each review. DIR must be new, such as
+# ~/.local/share/gemini-review/reviews/my-review
+gemini-review route
+gemini-review prepare --workspace --review DIR --brief brief.md --source SRC
+
+# Open a fresh Task in Gemini. The first time, attach ~/GeminiReview by
+# hand. Confirm its full path before granting access. Later, use attach.
+gemini-review setup --review DIR
+gemini-review attach --review DIR
+gemini-review send --review DIR --dry-run
+gemini-review send --review DIR
+gemini-review wait --review DIR
+
+# Follow-ups work as below. When the review is finished:
+gemini-review release --review DIR
+```
+
+On the tested version, Task mode offers Neon without a thinking level.
+If setup stops only because that level is missing, see the native Neon
+trial below. Use `--native-neon-trial` on each trial send and its dry run.
+
+- **Reusing the folder.** A new Task may start with no attachment. Bring
+  Gemini to the front. Use `attach --review DIR` to select the exact recent
+  path in the Traditional Chinese interface. Add `--dry-run` to inspect it
+  without selecting. If missing, attach the same folder manually. Avoid
+  selecting a similarly named folder or the active child directory. Leave
+  any permission decision to the user. Check the window before proceeding
+  after an uncertain selection.
+- **One review at a time.** `prepare` refuses while `~/GeminiReview` holds
+  anything, including a `.DS_Store` file from Finder. The tool never empties
+  the folder; move unknown items away by hand.
+- **Only the files are shown.** `prepare` builds the review in `DIR`, then
+  moves its `gr-…` folder into `~/GeminiReview` in one step. State and
+  accepted results stay in `DIR`, which must be on the same volume.
+- **`release`** moves that folder back to `DIR`. It deletes and overwrites
+  nothing. It works for a finished, unsent or redirected round, and is final:
+  prepare a new review afterwards. Use it also if `prepare` or `release`
+  was interrupted after `DIR` was created.
+- **A round that was sent but has no result blocks the folder.** First use
+  `wait`, or `reconcile` for an uncertain send. If Gemini will never answer,
+  a person can stop it and move the `gr-…` folder back into `DIR` by hand.
+- **Every send checks the connection.** `GeminiReview` must be the only folder
+  next to the message field. Another attachment, an unknown button there or an
+  earlier review in a new conversation is a refusal. The legacy
+  `connect` command refuses and never opens the picker here.
+- **Existing folders are not adopted**, unless they are empty and private to
+  you. Links and replaced folders are refused. The identity is saved in
+  `~/.local/share/gemini-review`, which must also be private to you.
+- SRC must not overlap `~/GeminiReview`, `~/.local/share/gemini-review` or
+  `DIR`.
+
+**The limits inside the folder are only instructions.** The request tells
+Gemini to read just this brief and snapshot, write one file, and run or browse
+nothing. The tool cannot enforce this. The recent menu lists the path,
+but an existing attachment shows only its name. Check the full path on
+first use and avoid other folders named `GeminiReview`. An older Task may
+still have access. Finish pending work before reusing the folder.
+
+### Older reviews with a separate folder per review
+
 ```sh
 # 0. Ask agy which one to use. Continue only on exit code 0.
 gemini-review route
@@ -69,7 +141,9 @@ If two places disagree, or a name is unknown, `send` refuses.
 
 Run with `--help` for all options and exit codes.
 
-### Connecting the folder
+### Connecting the folder of a single review
+
+This section does not apply to `prepare --workspace`.
 
 **Expect a permission request.** Run `connect --dry-run` first. In the live
 test, `connect` selected the prepared folder and Gemini asked for access.
@@ -175,7 +249,7 @@ round in that conversation still builds on them. Failed trials also carry
 
 ## Quota check
 
-`route`, `setup`, `connect` and every `send`, including dry runs and
+`route`, `setup`, `connect`, `attach` and every `send`, including dry runs and
 follow-ups, first run `agy usage --json`. This uses no model. They read the
 `gemini-weekly` entry and compare its raw fraction with 0.03, without
 rounding.
@@ -190,7 +264,7 @@ Unknown means that agy is missing, fails or takes over 30 seconds, or that
 the entry is missing, duplicated, disabled, invalid or past its reset time.
 On codes 9 and 10 the app is not touched, with two exceptions. If the quota
 resets while text is being entered, the text is removed. If the second check
-of `connect` fails, the folder picker is cancelled.
+of `connect` or `attach` fails, the tool tries to close its picker or menu.
 
 No option, environment variable or file can replace the check. Just before
 Send is pressed, the tool checks again that the answer is under two minutes
@@ -199,13 +273,13 @@ old and that the quota has not reset.
 **Code 9 from a real `send` closes the review.** The same round could
 otherwise run in agy now and in the app later. Give agy the full context,
 because it cannot see the app conversation. To use the app again, `prepare`
-a new review. `route`, `setup`, `connect` and dry runs do not close it.
+a new review. `route`, `setup`, `connect`, `attach` and dry runs do not close it.
 
 An uncertain earlier send is reported as code 5 before the quota is checked.
 Resolve it first; do not repeat that round in agy.
 
-`doctor`, `prepare`, `followup`, `wait`, `reconcile` and `status` send
-nothing, so they do not check the quota.
+`doctor`, `workspace`, `prepare`, `followup`, `wait`, `reconcile`, `release`
+and `status` send nothing, so they do not check the quota.
 
 ## When send refuses
 
@@ -214,8 +288,11 @@ before and after it enters the text:
 
 - The app has the expected bundle ID, Google signature and version.
 - No dialog or permission request is open.
-- Round 1: a fresh window shows the review's unique folder name.
+- Round 1 requires a fresh window showing the expected folder. For a
+  workspace review this is `GeminiReview`. For an older review it is the
+  unique `gr-…` folder.
   Later rounds: the conversation shows the previous round's unique token.
+  With a workspace, `GeminiReview` must also be the only connected folder.
 - No other review is visible and Gemini is not responding.
 - Task mode, Neon and High are all shown, with nothing that contradicts them.
   A trial needs Task mode and Neon, and no sign of a thinking level.
@@ -258,7 +335,7 @@ request. Decide in the app, then run `wait` again.
 - `DIR` holds the copied files, state and results, readable only by you. The
   tool stores no chat text or UI content, except the name of a model or level
   that changed. agy's report is neither stored nor shown. Delete
-  `DIR` when finished; the conversation stays in your Gemini account.
+  `DIR` when finished, after `release` if it uses the workspace; the conversation stays in your Gemini account.
 - At most 2000 files, 2 MiB per file and 32 MiB in total.
 - Links, `.git` and common secret files are skipped and listed. This is not
   a secret scanner, so check the `files` list before you connect the folder.

@@ -50,10 +50,21 @@ extension Flow {
             throw abandon(id, start, after: error)
         }
 
-        // From here on nothing is ever retried. Without a visible permission
-        // request, any problem is an unknown outcome.
         try? driver.press(select)
         let folder = store.review.folder
+        try confirmSelection(start) { now in
+            let chips = now.composerArea?.children.filter {
+                $0.role == "AXButton" && $0.names.contains(folder)
+            }
+            return chips?.count == 1 && now.reviewIDs == [folder]
+        }
+    }
+
+    /// After a selection nothing is ever retried. Without a visible
+    /// permission request, any problem is an unknown outcome.
+    func confirmSelection(
+        _ start: Screen, _ isConnected: (Screen) -> Bool
+    ) throws {
         let connected = poll(10) { () -> Bool? in
             let snapshot = try self.read()
             if snapshot.windows.contains(where: Screen.asksPermission) {
@@ -64,17 +75,14 @@ extension Flow {
                 $0.identifier == PickerID.window
             }) else { return nil }
             let now = try self.screen(start.window.id)
-            let chips = now.composerArea?.children.filter {
-                $0.role == "AXButton" && $0.names.contains(folder)
-            }
-            return chips?.count == 1 && now.composer.id == start.composer.id
-                && now.reviewIDs == [folder] && now.draft.isEmpty ? true : nil
+            return now.composer.id == start.composer.id && now.draft.isEmpty
+                && isConnected(now) ? true : nil
         }
         if connected == false {
             throw Failure(.needsUser, "Gemini asks for permission after the "
                 + "selection. Only a person may answer: check that it names "
                 + "exactly the connectFolder path, then decide in the app. "
-                + "Do not run connect again. If allowed, confirm with send "
+                + "Do not select it again. If allowed, confirm with send "
                 + "--dry-run, plus --native-neon-trial for a trial")
         }
         guard connected == true else {
@@ -86,8 +94,8 @@ extension Flow {
 
     // MARK: Gemini window
 
-    /// The blank Task window and the folder button in its message area.
-    private func blankTask() throws -> (Screen, Node) {
+    /// The only chat window, a blank Task, and its message area.
+    func blankWindow() throws -> (Screen, Node) {
         let snapshot = try read()
         guard !snapshot.windows.contains(where: {
             $0.identifier == PickerID.window
@@ -120,6 +128,12 @@ extension Flow {
         else {
             throw Failure(.noTarget, "the message area was not recognized")
         }
+        return (screen, area)
+    }
+
+    /// The blank Task window and the folder button in its message area.
+    private func blankTask() throws -> (Screen, Node) {
+        let (screen, area) = try blankWindow()
         func buttons(_ name: String) -> [Node] {
             area.children.filter {
                 $0.role == "AXButton" && $0.detail == name
@@ -145,10 +159,7 @@ extension Flow {
             let now = try screen(start.window.id)
             guard now.composer.id == start.composer.id, now.draft.isEmpty
             else { return nil }
-            let found = now.composerArea?.children.filter {
-                $0.role == "AXMenu"
-            } ?? []
-            return found.count == 1 ? found[0] : nil
+            return now.folderMenu
         }
         func command() throws -> Node? {
             let name = Vocabulary.addFolder

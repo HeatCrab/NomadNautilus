@@ -5,14 +5,19 @@ public struct Tool {
     static let usage = """
     usage: gemini-review COMMAND [options]
 
-    Fallback for agy. setup, connect and send work only while agy has at most
-    3% of its weekly Gemini quota left. They ask agy each time.
+    Fallback for agy. setup, connect, attach and send work only while agy has
+    at most 3% of its weekly Gemini quota left. They ask agy each time.
 
       route                                     ask agy which one to use
       doctor     [--tree] [--labels]            read-only UI diagnosis
+      workspace                                 create or check the fixed
+                                                folder ~/GeminiReview
       prepare    --review DIR --brief FILE --source DIR
+                 [--workspace]                  show it in ~/GeminiReview
+      release    --review DIR                   move it back out of there
       setup      --review DIR                   select Task, Neon and High
       connect    --review DIR [--dry-run]       connect the new folder once
+      attach     --review DIR [--dry-run]       connect ~/GeminiReview again
       send       --review DIR [--dry-run]       verify, then send once
                  [--native-neon-trial]          experiment, not Neon High
       wait       --review DIR [--timeout SEC]   collect the result (10-7200)
@@ -33,13 +38,18 @@ public struct Tool {
     private let usage: () throws -> Data
     private let makeDriver: () throws -> UIDriver
     private let clock: Clock
+    private let home: () throws -> String
     private let output: (String) -> Void
 
+    /// Only tests supply another `home`; no option can.
     public init(
         usage: @escaping () throws -> Data,
         makeDriver: @escaping () throws -> UIDriver,
-        clock: Clock = SystemClock(), output: @escaping (String) -> Void
+        clock: Clock = SystemClock(),
+        home: @escaping () throws -> String = Workspace.userHome,
+        output: @escaping (String) -> Void
     ) {
+        self.home = home
         self.usage = usage
         self.makeDriver = makeDriver
         self.clock = clock
@@ -88,11 +98,33 @@ public struct Tool {
         case "prepare":
             let args = try Arguments(rest, values: [
                 "--review", "--brief", "--source",
-            ], flags: [])
-            let (store, skipped) = try Store.create(
-                at: args.need("--review"), brief: args.need("--brief"),
-                source: args.need("--source"))
-            printFiles(store, skipped)
+            ], flags: ["--workspace"])
+            let workspace = args.has("--workspace")
+                ? try Workspace(home: home()) : nil
+            let lock = try workspace?.lock()
+            try withExtendedLifetime(lock) {
+                let (store, skipped) = try Store.create(
+                    at: args.need("--review"), brief: args.need("--brief"),
+                    source: args.need("--source"), workspace: workspace)
+                printFiles(store, skipped)
+            }
+
+        case "workspace":
+            _ = try Arguments(rest, values: [], flags: [])
+            let workspace = try Workspace(home: home())
+            try workspace.setUp()
+            printJSON([
+                "ok": true, "connectFolder": workspace.folder,
+                "reviewsFolder": workspace.reviews,
+                "holds": try workspace.contents(),
+            ])
+
+        case "release":
+            let args = try Arguments(rest, values: ["--review"], flags: [])
+            try withStore(args) { store in
+                try store.release()
+                printJSON(describe(store))
+            }
 
         case "followup":
             let args = try Arguments(
@@ -111,6 +143,10 @@ public struct Tool {
             try connect(Arguments(
                 rest, values: ["--review"], flags: ["--dry-run"]))
 
+        case "attach":
+            try attach(Arguments(
+                rest, values: ["--review"], flags: ["--dry-run"]))
+
         case "setup", "send", "wait", "reconcile":
             try drive(command, rest)
 
@@ -119,6 +155,23 @@ public struct Tool {
 
         default:
             throw Failure(.usage, "unknown command; try --help")
+        }
+    }
+
+    private func attach(_ args: Arguments) throws {
+        let dryRun = args.has("--dry-run")
+        try withStore(args) { store in
+            try store.checkAttachable()
+            let uiLock = try lockUI()
+            let connected = try withExtendedLifetime(uiLock) {
+                let permit = try askQuota()
+                return try makeFlow(Flow.knownVersion).attach(
+                    store, dryRun: dryRun, permit: permit, renew: askQuota)
+            }
+            var out = describe(store)
+            out["dryRun"] = dryRun
+            out["folderConnected"] = connected
+            printJSON(out)
         }
     }
 
@@ -159,7 +212,8 @@ public struct Tool {
                 + Flow.knownVersion)
         }
 
-        try withStore(args) { store in
+        // A long wait only reads, so it does not block the workspace.
+        try withStore(args, locksWorkspace: command != "wait") { store in
             do {
                 try drive(command, args, store, version, timeout, trial)
             } catch var failure as Failure {
@@ -175,6 +229,9 @@ public struct Tool {
     ) throws {
         if command == "wait" {
             try Flow.checkSent(store.current)
+            if store.current.status != .done {
+                try store.checkShared(alone: false)
+            }
             // Waiting needs only the file; the UI adds early notice.
             let flow = (try? makeDriver()).map {
                 Flow(driver: $0, clock: clock, version: version)
@@ -188,12 +245,14 @@ public struct Tool {
         try withExtendedLifetime(uiLock) {
             if command == "reconcile" {
                 // Only reads the UI, so it needs no quota.
+                try store.checkShared(alone: false)
                 return try makeFlow(version).reconcile(
                     store, personSaysNotSent:
                         args.has("--person-confirms-not-sent"))
             }
             // A round that cannot be sent must not be sent to agy.
             try Flow.checkSendable(store.current)
+            try store.checkShared()
             let dryRun = args.has("--dry-run")
             let permit: QuotaPermit
             do { permit = try askQuota() } catch let failure as Failure {
@@ -232,11 +291,19 @@ public struct Tool {
 
     /// Opens the store twice: state may change until the lock is held.
     private func withStore(
-        _ args: Arguments, _ body: (Store) throws -> Void
+        _ args: Arguments, locksWorkspace: Bool = true,
+        _ body: (Store) throws -> Void
     ) throws {
         let path = try args.need("--review")
         let lock = try Store.open(path).lock()
-        try withExtendedLifetime(lock) { try body(Store.open(path)) }
+        try withExtendedLifetime(lock) {
+            let store = try Store.open(path)
+            if store.review.shared != nil {
+                store.workspace = try Workspace(home: home())
+            }
+            let shared = locksWorkspace ? try store.workspace?.lock() : nil
+            try withExtendedLifetime(shared) { try body(store) }
+        }
     }
 
     /// One UI driver per user session.
@@ -264,10 +331,14 @@ public struct Tool {
             "formalReview": type == "neon-high",
             "trialRounds": store.review.rounds.filter { $0.trial == true }
                 .map(\.number),
-            "reviewsFilesIn": store.review.input(of: round).directory
+            "reviewsFilesIn": store.review.path(store.review.input(of: round))
                 + "/snapshot",
-            "connectFolder": store.connected,
+            "connectFolder": store.folderToConnect,
         ]
+        if let shared = store.review.shared {
+            out["workspace"] = true
+            out["released"] = shared.released
+        }
         if round.status == .done {
             out["result"] = store.acceptedPath
             out["resultIsUntrusted"] = true

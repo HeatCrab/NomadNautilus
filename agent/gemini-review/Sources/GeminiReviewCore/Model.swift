@@ -107,6 +107,7 @@ public protocol UIDriver {
     func selectRow(_ row: Node, in list: Node) throws
     /// True if the window belongs to the app's process and is not modal.
     func isOwnPanel(_ window: Node) -> Bool
+    func isFrontmost() -> Bool
 }
 
 public protocol Clock {
